@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#030814">
+  <title>ドパボールシミュレーター</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div id="app">
+    <section id="play">
+      <header class="hud">
+        <div class="hud-row">
+          <div class="stat">
+            <div class="label">深度</div>
+            <div class="depth-ctl">
+              <button id="prevDepth10" class="icon-btn jump-btn" aria-label="10個前の深度へ" title="10個前の深度へ">◀◀</button>
+              <button id="prevDepth" class="icon-btn" aria-label="前の深度へ">◀</button>
+              <div class="value"><span id="depth">1</span><small>F</small><span id="bossBadge" class="boss-badge" hidden>BOSS</span><span id="missionBadge" class="boss-badge mission-badge" hidden>MISSION</span><span id="pmBadge" class="boss-badge pm-badge" hidden>PRESTIGE</span></div>
+              <button id="nextDepth" class="icon-btn" aria-label="次の深度へ">▶</button>
+              <button id="nextDepth10" class="icon-btn jump-btn" aria-label="10個先の深度へ" title="10個先の深度へ（最も深く到達した深度まで）">▶▶</button>
+              <button id="loopDepth" class="icon-btn loop-btn" aria-pressed="false" aria-label="クリアしても次へ進まず、この深度をくり返す">
+                <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="stat right mobile-only">
+            <div class="label">データ</div>
+            <div class="value data-value" id="hudData">0 B</div>
+          </div>
+          <div class="stat right desktop-only">
+            <div class="label">ファイアウォール</div>
+            <div class="value small" id="layerInfo">1 / 10</div>
+          </div>
+        </div>
+        <div class="trace">
+          <div class="bar-label"><span>逆探知</span><b id="tracePct">0%</b></div>
+          <div class="bar"><i id="traceBar"></i></div>
+        </div>
+      </header>
+      <div id="fieldBox">
+        <div id="field"></div>
+      </div>
+      <div class="mobile-bar">
+        <div class="mini-stat"><span class="label">ボール</span><span id="hudBalls">0</span></div>
+        <button id="menuBtn" class="menu-btn">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>メニュー
+        </button>
+        <div class="mini-stat right"><span class="label">FW</span><span id="hudLayer">1/10</span></div>
+      </div>
+    </section>
+
+    <aside id="menu">
+      <div class="menu-top">
+        <div class="logo">DOPA <span>BALL</span> SIMULATOR</div>
+        <div class="wallet">
+          <div class="stat right"><div class="label">データ</div><div class="value" id="menuData">0 B</div></div>
+          <div class="stat right"><div class="label">ボール</div><div class="value small" id="menuBalls">0</div></div>
+          <div class="stat right"><div class="label">威力</div><div class="value small" id="menuPower">0</div></div>
+        </div>
+        <button id="closeMenu" class="close-btn mobile-only" aria-label="メニューを閉じる">
+          <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>閉じる
+        </button>
+      </div>
+      <nav class="tabs" id="tabs"></nav>
+      <div class="panel" id="panel"></div>
+    </aside>
+
+    <div id="start" class="overlay">
+      <div class="start-box">
+        <div class="logo big">DOPA <span>BALL</span><br>SIMULATOR</div>
+        <p>自己増殖ウイルス「DOPA」を送り込み、<br>サーバーの深層へ侵入せよ。</p>
+        <button id="startBtn" class="start-btn">侵入を開始する</button>
+        <p class="note">音が出ます</p>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

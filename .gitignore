@@ -1,0 +1,5 @@
+# lumina-sfx（効果音スキル）の本体。音のレシピ集をまとめて公開すると
+# ライセンスの「素材集としての再配布の禁止」に触れるおそれがあるため、Gitに入れない
+.claude/skills/lumina-sfx/
+node_modules/
+dist/

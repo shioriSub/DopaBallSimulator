@@ -1,0 +1,240 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { ACHIEVEMENTS, checkAchievements, rowDone } from './achievements';
+import { addItem, currentStats, equip, newItem, rollDrop } from './inventory';
+import { recordClear } from './missions';
+import { pfx } from './pfx';
+import {
+  abortPMission, buyNode, canPrestige, checkPMissionClear, doPrestige, keyGain, nodeCost, nodeOpen,
+  pmUnlocked, startPMission, syncPrestige,
+} from './prestige';
+import { makeRng } from './rng';
+import { newSave, type SaveData } from './save';
+import { costAt, emptyLevels, UPGRADE_BY_ID } from './upgrades';
+
+let current: SaveData | null = null;
+const fresh = () => {
+  current = newSave();
+  syncPrestige(current);
+  return current;
+};
+afterEach(() => {
+  // pfx などの共有の状態を元に戻す
+  syncPrestige(newSave());
+  current = null;
+});
+
+describe('キーとプレステージ', () => {
+  it('深度101に到達するとプレステージでき、キーは 10 × 1.05^(深度 − 101)', () => {
+    const s = fresh();
+    s.maxDepth = 100;
+    expect(canPrestige(s)).toBe(false);
+    expect(keyGain(s)).toBe(0);
+    s.maxDepth = 101;
+    expect(keyGain(s)).toBe(10);
+    s.maxDepth = 150;
+    expect(keyGain(s)).toBe(109);
+  });
+  it('プレステージでリセットされるもの・残るもの', () => {
+    const s = fresh();
+    s.maxDepth = 120;
+    s.depth = 118;
+    s.data = 1e15;
+    s.levels = { ...emptyLevels(), power: 200 };
+    s.addons.unlocked = true;
+    s.addons.fragments = 500;
+    const item = newItem(s.addons, 'boost', 3, makeRng(1));
+    addItem(s.addons, item);
+    s.missions.cleared.packet = 3;
+    s.achievements.push('first_contact');
+    s.stats.totalData = 1e17;
+    const gain = doPrestige(s);
+    expect(gain).toBe(25);
+    expect(s.prestige).toMatchObject({ keys: 25, keysTotal: 25, count: 1, bestDepth: 120 });
+    expect(s).toMatchObject({ data: 0, depth: 1, maxDepth: 1 });
+    expect(s.levels.power).toBe(0);
+    expect(s.addons.items.length).toBe(0);
+    expect(s.addons.fragments).toBe(0);
+    expect(s.missions.cleared.packet).toBe(0);
+    expect(s.achievements).toContain('first_contact');
+    expect(s.stats.totalData).toBe(1e17);
+    expect(s.addons.unlocked).toBe(true);
+  });
+});
+
+describe('4×4 の強化', () => {
+  it('左上から始まり、買ったマスの上下左右が買えるようになる', () => {
+    const s = fresh();
+    s.prestige.keys = 100;
+    expect(nodeOpen(s, 'n11')).toBe(true);
+    expect(nodeOpen(s, 'n12')).toBe(false);
+    expect(buyNode(s, 'n12')).not.toBeNull();
+    expect(buyNode(s, 'n11')).toBeNull();
+    expect(nodeOpen(s, 'n12')).toBe(true);
+    expect(nodeOpen(s, 'n21')).toBe(true);
+    expect(nodeOpen(s, 'n22')).toBe(false);
+    expect(s.prestige.keys).toBe(99);
+    // 2度は買えない
+    expect(buyNode(s, 'n11')).not.toBeNull();
+  });
+  it('コストは左上からの距離で上がる', () => {
+    const s = fresh();
+    expect(['n11', 'n12', 'n22', 'n33', 'n44'].map((id) => nodeCost(s, id as never))).toEqual([1, 5, 15, 100, 600]);
+  });
+  it('4行目は CLEAN SLATE をクリアするまで1回だけ。クリア後はレベルごとにコストが ×2', () => {
+    const s = fresh();
+    s.prestige.keys = 10000;
+    s.prestige.nodes = { n11: 1, n21: 1, n31: 1 };
+    expect(buyNode(s, 'n41')).toBeNull();
+    expect(buyNode(s, 'n41')).not.toBeNull();
+    s.prestige.cleared.push('clean');
+    expect(nodeCost(s, 'n41')).toBe(80);
+    expect(buyNode(s, 'n41')).toBeNull();
+    expect(s.prestige.nodes.n41).toBe(2);
+  });
+  it('効果: プレステージ1回ごとに威力・データ +50%、値段半分、初期ボール ×3', () => {
+    const s = fresh();
+    s.prestige.count = 3;
+    s.levels = { ...emptyLevels(), startBalls: 4 };
+    const before = currentStats(s);
+    s.prestige.nodes = { n11: 1, n12: 1, n13: 1, n14: 1, n21: 1 };
+    syncPrestige(s);
+    const after = currentStats(s);
+    expect(after.finalPowerMult).toBeCloseTo(2.5);
+    expect(after.dataMult / before.dataMult).toBeCloseTo(2.5);
+    expect(after.startBalls).toBe(before.startBalls * 3);
+    expect(costAt(UPGRADE_BY_ID.power, 10)).toBeCloseTo(8 * 1.12 ** 10 * 0.5);
+  });
+  it('多重攻撃: 1レベルごとにダブルクリティカル率 +5%', () => {
+    const s = fresh();
+    const base = currentStats(s).doubleCrit;
+    s.prestige.nodes = { n42: 3 };
+    expect(currentStats(s).doubleCrit - base).toBeCloseTo(0.15);
+  });
+  it('熟練・経験の蓄積・資産運用は進むほど強くなる', () => {
+    const s = fresh();
+    s.prestige.nodes = { n23: 1, n31: 1, n32: 1 };
+    s.levels = { ...emptyLevels(), power: 150, dataGain: 50 };
+    s.prestige.runLayers = 1234;
+    s.data = 1e15;
+    const st = currentStats(s);
+    expect(st.finalPowerMult).toBeCloseTo(1 + 200 / 100);
+    // 12 × 10% = +120%
+    s.prestige.nodes = { n23: 1 };
+    const base = currentStats(s).dataMult;
+    s.data = 1e6;
+    expect(base / currentStats(s).dataMult).toBeCloseTo((1 + 3) / (1 + 1.2));
+  });
+  it('置き土産で装備中のアドオンが残る', () => {
+    const s = fresh();
+    s.maxDepth = 101;
+    s.addons.unlocked = true;
+    const a = newItem(s.addons, 'boost', 3, makeRng(1));
+    const b = newItem(s.addons, 'miner', 0, makeRng(2));
+    addItem(s.addons, a);
+    addItem(s.addons, b);
+    equip(s.addons, a.uid, 0);
+    s.prestige.nodes = { n11: 1, n12: 1 };
+    doPrestige(s);
+    expect(s.addons.items.map((i) => i.uid)).toEqual([a.uid]);
+    expect(s.addons.equipped[0]).toBe(a.uid);
+  });
+});
+
+describe('プレステージミッション', () => {
+  const unlock = (s: SaveData) => {
+    s.achievements.push(...ACHIEVEMENTS.filter((a) => a.row === 8).map((a) => a.id));
+  };
+  it('実績9行目で解放。開始するとリセットされ、深度100をクリアすると報酬', () => {
+    const s = fresh();
+    expect(pmUnlocked(s)).toBe(false);
+    unlock(s);
+    s.maxDepth = 130;
+    s.data = 1e12;
+    expect(startPMission(s, 'manual')).toBe(true);
+    expect(s).toMatchObject({ data: 0, maxDepth: 1 });
+    expect(s.prestige.keys).toBe(0);
+    expect(pfx.costMult).toBe(2);
+    // ミッション中はプレステージもほかのプレステージミッションもできない
+    expect(startPMission(s, 'thin')).toBe(false);
+    s.maxDepth = 101;
+    expect(canPrestige(s)).toBe(false);
+    expect(checkPMissionClear(s)?.id).toBe('manual');
+    expect(s.prestige.cleared).toEqual(['manual']);
+    expect(pfx.costMult).toBe(1);
+    expect(canPrestige(s)).toBe(true);
+  });
+  it('中断すると弱体化だけ解ける', () => {
+    const s = fresh();
+    unlock(s);
+    startPMission(s, 'narrow');
+    expect(pfx.ballCap).toBe(50);
+    abortPMission(s);
+    expect(pfx.ballCap).toBe(Infinity);
+    expect(s.prestige.cleared).toEqual([]);
+  });
+  it('弱体化: THIN CLIENT はスロット2つ、SCRAP HEAP は COMMON だけ、AMNESIA はミッションの報酬なし、CLEAN SLATE は強化なし', () => {
+    const s = fresh();
+    unlock(s);
+    s.addons.unlocked = true;
+    startPMission(s, 'thin');
+    const items = (['boost', 'miner', 'stealth'] as const).map((id, k) => newItem(s.addons, id, 0, makeRng(k), 1));
+    items.forEach((i) => addItem(s.addons, i));
+    s.addons.equipped = [items[0].uid, items[1].uid, items[2].uid];
+    expect(currentStats(s).traceMult).toBe(1);
+    abortPMission(s);
+
+    startPMission(s, 'scrap');
+    for (let k = 0; k < 50; k++) expect(rollDrop(s.addons, 50, 1, makeRng(k), 1)?.rarity).toBe(0);
+    abortPMission(s);
+
+    startPMission(s, 'amnesia');
+    recordClear(s, 'repair', 1);
+    expect(currentStats(s).powerMult).toBeCloseTo(1);
+    abortPMission(s);
+    expect(currentStats(s).powerMult).toBeCloseTo(1.5);
+
+    s.prestige.count = 5;
+    s.prestige.nodes = { n11: 1 };
+    startPMission(s, 'clean');
+    expect(currentStats(s).finalPowerMult).toBe(1);
+  });
+  it('報酬: RARE 以下・EPIC 以上のアドオンとミッションのクリア状況が残る', () => {
+    const s = fresh();
+    s.prestige.cleared = ['thin', 'amnesia'];
+    s.maxDepth = 101;
+    s.addons.unlocked = true;
+    const low = newItem(s.addons, 'boost', 1, makeRng(1));
+    const high = newItem(s.addons, 'boost', 2, makeRng(2));
+    addItem(s.addons, low);
+    addItem(s.addons, high);
+    s.missions.cleared.rate = 4;
+    doPrestige(s);
+    expect(s.addons.items.map((i) => i.uid)).toEqual([low.uid]);
+    expect(s.missions.cleared.rate).toBe(4);
+  });
+  it('圧縮: 初期ボール数と増殖数が10分の1、威力 ×30、衝突ごとの威力上昇 ×300', () => {
+    const s = fresh();
+    s.levels = { ...emptyLevels(), startBalls: 39, split: 20, hitGain: 10 };
+    const before = currentStats(s);
+    s.prestige.cleared = ['narrow'];
+    s.prestige.compress = true;
+    const after = currentStats(s);
+    expect(after.startBalls).toBe(4);
+    expect(after.split).toBe(3);
+    expect(after.finalPowerMult).toBe(30);
+    expect(after.hitGain / before.hitGain).toBeCloseTo(300);
+  });
+});
+
+describe('実績9行目', () => {
+  it('プレステージ2回でそろう', () => {
+    const s = fresh();
+    s.prestige = { ...s.prestige, count: 2, keysTotal: 30, nodes: { n11: 1, n12: 1, n21: 1, n22: 1 } };
+    s.maxDepth = 110;
+    checkAchievements(s);
+    expect(rowDone(s, 8)).toBe(true);
+    expect(pmUnlocked(s)).toBe(true);
+    // 1つずつの報酬で、もらえるキー +5%
+    expect(keyGain(s)).toBe(Math.floor(10 * 1.05 ** 9 * 1.25));
+  });
+});

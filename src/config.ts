@@ -1,0 +1,32 @@
+/**
+ * ゲーム全体の定数と、試作用の仮の数値。
+ * 調整したい数値はなるべくここに集める。
+ */
+
+/** ボールのエリアの論理サイズ（9:16）。表示サイズに関係なく、計算は常にこの大きさで行う */
+export const FIELD_W = 360;
+export const FIELD_H = 640;
+
+/** 最初のファイアウォールの位置、層の間隔、層の厚み（論理座標） */
+export const LAYER_TOP = 420;
+export const LAYER_GAP = 96;
+export const LAYER_THICK = 26;
+
+export const BALL_R = 4;
+
+/** ボールが跳ねる高さと、1回跳ねるのにかかる時間（ボール速度×1のとき） */
+export const BOUNCE_HEIGHT = 190;
+export const BOUNCE_PERIOD = 1.25;
+
+/** 物理計算の回数（1秒あたり）。画面の更新頻度とは切り離す */
+export const SIM_HZ = 60;
+
+/** 逆探知ゲージが満タンになるまでの基本秒数 */
+export const BASE_TRACE_SECONDS = 30;
+
+/** 画面上のボール数の上限（PC・スマホ共通。攻略上の差をなくすため）。超えた分は「過剰複製」として威力に変換する */
+export const BALL_CAP = 500;
+
+/** ステージ結果を見せてから次へ進むまでの秒数 */
+export const CLEAR_DELAY = 1.8;
+export const FAIL_DELAY = 2.0;

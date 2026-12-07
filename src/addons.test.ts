@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+import { checkAchievements, rowDone } from './achievements';
+import { ADDONS, compareItems, EXTRA_BY_ID, INVENTORY_CAP, makeItem, migrateItems, poolFor, rollRarity } from './addons';
+import { SIM_HZ } from './config';
+import { addItem, currentStats, sortItems, dismantle, equip, inventory, merge, modsOf, newItem, unequip } from './inventory';
+import { makeRng } from './rng';
+import { newSave } from './save';
+import { StageSim } from './sim';
+import { buildStats, emptyLevels } from './upgrades';
+import { emptyMods } from './mods';
+
+describe('アドオンの定義', () => {
+  it('30種類。どの深度でも、短期・長期・稼ぎが1つずつ落ちる', () => {
+    expect(ADDONS.length).toBe(30);
+    for (const d of [1, 10, 11, 25, 40, 41, 55, 60, 65, 75, 80, 85, 95, 105, 200, 999]) {
+      const roles = poolFor(d).map((a) => a.role).sort();
+      expect(roles).toEqual(['farm', 'long', 'short']);
+    }
+  });
+  it('レア度の抽選は COMMON が多く、ZERO-DAY は落ちない', () => {
+    const rand = makeRng(1);
+    const count = [0, 0, 0, 0, 0];
+    for (let i = 0; i < 20000; i++) count[rollRarity(rand)]++;
+    expect(count[0] / 20000).toBeCloseTo(0.7, 1);
+    expect(count[4]).toBe(0);
+  });
+  it('数値は表の値の 85%〜115% でぶれる', () => {
+    const rand = makeRng(2);
+    for (let i = 0; i < 200; i++) {
+      const item = makeItem(i, 'boost', 1, rand);
+      expect(item.main).toBeGreaterThanOrEqual(0.4 * 0.85 - 1e-9);
+      expect(item.main).toBeLessThanOrEqual(0.4 * 1.15 + 1e-9);
+    }
+  });
+  it('LEGENDARY は追加効果1つ、ZERO-DAY は重ならない2つ', () => {
+    const rand = makeRng(3);
+    expect(makeItem(1, 'boost', 2, rand).extras.length).toBe(0);
+    expect(makeItem(1, 'boost', 3, rand).extras.length).toBe(1);
+    for (let i = 0; i < 100; i++) {
+      const z = makeItem(1, 'rootkit', 4, rand);
+      expect(z.extras.length).toBe(2);
+      expect(z.extras[0].id).not.toBe(z.extras[1].id);
+    }
+  });
+  it('追加効果は同じ役割から約60%、ほかの役割から約20%ずつ選ばれる', () => {
+    const rand = makeRng(4);
+    const roles = { short: 0, long: 0, farm: 0 };
+    const n = 6000;
+    for (let i = 0; i < n; i++) roles[EXTRA_BY_ID[makeItem(1, 'boost', 3, rand).extras[0].id].role]++;
+    expect(roles.short / n).toBeCloseTo(0.6, 1);
+    expect(roles.long / n).toBeCloseTo(0.2, 1);
+    expect(roles.farm / n).toBeCloseTo(0.2, 1);
+  });
+});
+
+describe('数値の版の移行', () => {
+  it('古い表のアドオンは、ぶれを保ったまま新しい表の値になる', () => {
+    const items = [{ uid: 1, id: 'miner' as const, rarity: 0 as const, main: 0.11, extras: [{ id: 'f_data', v: 0.25 }] }];
+    migrateItems(items, 1);
+    expect(items[0].main).toBeCloseTo(0.5 * 1.1);
+    expect(items[0].extras[0].v).toBeCloseTo(1.0);
+    migrateItems(items, 2);
+    expect(items[0].main).toBeCloseTo(0.55);
+  });
+  it('版4 → 5: 条件付きのアドオンと追加効果を新しい値に（版1からでも二重にかけない）', () => {
+    const items = [
+      { uid: 1, id: 'sqli' as const, rarity: 0 as const, main: 0.033, extras: [{ id: 'f_hit', v: 0.008 }] },
+      { uid: 2, id: 'cryptojacker' as const, rarity: 1 as const, main: 3.0, plus: true, extras: [] },
+    ];
+    migrateItems(items, 4);
+    // SQLInjection は版5（0.10）を経て版6（クリティカルのダメージ倍率 +1.5倍）に
+    expect(items[0].main).toBeCloseTo(1.65);
+    expect(items[0].extras[0].v).toBeCloseTo(0.002);
+    expect(items[1].main).toBeCloseTo(16);
+    const old = [{ uid: 3, id: 'miner' as const, rarity: 0 as const, main: 0.1, extras: [{ id: 'f_early', v: 0.6 }] }];
+    migrateItems(old, 1);
+    expect(old[0].extras[0].v).toBeCloseTo(1.5);
+  });
+});
+
+describe('持ち物の操作', () => {
+  it('同じ名前のアドオンは2つ装備できない。スロット同士は入れ替えられる', () => {
+    const st = newSave().addons;
+    const rand = makeRng(5);
+    const a = newItem(st, 'boost', 0, rand);
+    const b = newItem(st, 'boost', 1, rand);
+    const c = newItem(st, 'miner', 0, rand);
+    [a, b, c].forEach((i) => addItem(st, i));
+    expect(equip(st, a.uid, 0)).toBeNull();
+    expect(equip(st, b.uid, 1)).not.toBeNull();
+    // 同じスロットに入れ替えるのはよい
+    expect(equip(st, b.uid, 0)).toBeNull();
+    expect(st.equipped[0]).toBe(b.uid);
+    expect(equip(st, c.uid, 2)).toBeNull();
+    expect(equip(st, c.uid, 0)).toBeNull();
+    expect(st.equipped[0]).toBe(c.uid);
+    expect(st.equipped[2]).toBe(b.uid);
+    expect(unequip(st, 2)).toBeNull();
+    expect(inventory(st).length).toBe(2);
+  });
+  it('インベントリが満杯なら自動で分解する', () => {
+    const st = newSave().addons;
+    const rand = makeRng(6);
+    for (let i = 0; i < INVENTORY_CAP; i++) expect(addItem(st, newItem(st, 'miner', 0, rand))).toBe('added');
+    expect(addItem(st, newItem(st, 'miner', 2, rand))).toBe('dismantled');
+    expect(st.fragments).toBe(10);
+  });
+  it('分解でフラグメント、同じもの3つの合成で1つ上のレア度', () => {
+    const st = newSave().addons;
+    const rand = makeRng(7);
+    const items = [0, 1, 2].map(() => newItem(st, 'stealth', 1, rand));
+    items.forEach((i) => addItem(st, i));
+    const made = merge(st, items[0].uid, rand);
+    expect(typeof made).not.toBe('string');
+    if (typeof made !== 'string') expect(made.rarity).toBe(2);
+    expect(st.items.length).toBe(1);
+    expect(dismantle(st, st.items[0].uid)).toBe(10);
+    expect(st.items.length).toBe(0);
+  });
+});
+
+describe('整列', () => {
+  it('レア度の高い順 → 役割（BURST, SIEGE, HARVEST）→ 定義の順に並ぶ', () => {
+    const st = newSave().addons;
+    const rand = makeRng(11);
+    const make: [Parameters<typeof newItem>[1], 0 | 1 | 2 | 3][] = [
+      ['miner', 3], ['exploit', 0], ['boost', 0], ['stealth', 0], ['miner', 0], ['boost', 2], ['overflow', 2],
+    ];
+    for (const [id, r] of make) addItem(st, newItem(st, id, r, rand));
+    sortItems(st);
+    expect(st.items.map((i) => `${i.id}${i.rarity}`)).toEqual(
+      ['miner3', 'boost2', 'overflow2', 'boost0', 'exploit0', 'stealth0', 'miner0'],
+    );
+    expect([...st.items].sort(compareItems)).toEqual(st.items);
+  });
+});
+
+describe('深度41〜60のアドオン', () => {
+  const statsWith = (id: Parameters<typeof newItem>[1], levels = emptyLevels()) => {
+    const save = newSave();
+    save.levels = levels;
+    save.addons.unlocked = true;
+    const item = newItem(save.addons, id, 0, makeRng(12), 1);
+    addItem(save.addons, item);
+    equip(save.addons, item.uid, 0);
+    return currentStats(save);
+  };
+  it('Overload は威力 +300%、衝突ごとの威力上昇 -50%', () => {
+    const st = statsWith('overload', { ...emptyLevels(), hitGain: 4 });
+    expect(st.powerMult).toBeCloseTo(4);
+    expect(st.hitGain).toBeCloseTo(0.1);
+    expect(statsWith('overload', { ...emptyLevels(), hitGain: 20 }).hitGain).toBeCloseTo(0.5);
+  });
+  it('ForkBomb は増殖数を直接増やす、Heartbleed はデータが手に入らない', () => {
+    expect(statsWith('forkbomb').split).toBe(1 + 8);
+    expect(statsWith('heartbleed').dataMult).toBe(0);
+    expect(statsWith('darkmarket').clearFragments).toBeCloseTo(0.1);
+  });
+  it('ChainReaction はクリティカルのたびに共有の威力を上げる', () => {
+    const run = (critChainHits: number) => {
+      const st = buildStats({ ...emptyLevels(), hitGain: 10, power: 5 }, { ...emptyMods(), critChance: 0.5, critChainHits }, 1);
+      const sim = new StageSim(30, st, 2000, 3);
+      let crits = 0;
+      for (let i = 0; i < SIM_HZ * 5 && sim.state === 'running'; i++) crits += sim.step(1 / SIM_HZ).crits;
+      return { shared: sim.shared, crits, hitGain: st.hitGain };
+    };
+    const a = run(0);
+    const b = run(4);
+    expect(a.crits).toBeGreaterThan(0);
+    expect(b.shared).toBeGreaterThan(a.shared + b.crits * b.hitGain * 3);
+  });
+});
+
+describe('効果の計算', () => {
+  it('装備したアドオンと実績の % を足して、強化の値に掛ける', () => {
+    const save = newSave();
+    save.addons.unlocked = true;
+    const item = newItem(save.addons, 'boost', 1, makeRng(8), 1);
+    addItem(save.addons, item);
+    equip(save.addons, item.uid, 0);
+    save.achievements.push('first_contact');
+    const st = currentStats(save);
+    expect(st.powerMult).toBeCloseTo(1 + 0.4 + 0.05);
+    expect(modsOf(save).addon.powerPct).toBeCloseTo(0.4);
+  });
+  it('Replicator は増殖のときに今のボール数の割合を追加する', () => {
+    const levels = { ...emptyLevels(), startBalls: 20, power: 100 };
+    const run = (replicatorPct: number) => {
+      const sim = new StageSim(1, buildStats(levels, { ...emptyMods(), replicatorPct }), 2000, 9);
+      for (let i = 0; i < SIM_HZ * 30 && sim.state === 'running'; i++) sim.step(1 / SIM_HZ);
+      return sim.balls.length;
+    };
+    expect(run(0.2)).toBeGreaterThan(run(0) * 2);
+  });
+  it('ゲージ回復の効果で、層を壊すと逆探知ゲージが下がる', () => {
+    const sim = new StageSim(1, buildStats({ ...emptyLevels(), power: 50 }, { ...emptyMods(), breakHeal: 0.5 }), 2000, 1);
+    sim.trace = 0.4;
+    let broke = false;
+    for (let i = 0; i < SIM_HZ * 10 && !broke; i++) broke = sim.step(1 / SIM_HZ).broken.length > 0;
+    expect(broke).toBe(true);
+    expect(sim.trace).toBeLessThan(0.1);
+  });
+});
+
+describe('実績', () => {
+  it('深度20をクリアすると1行目がそろう', () => {
+    const save = newSave();
+    save.maxDepth = 21;
+    save.stats.layersBroken = 300;
+    save.stats.totalData = 5000;
+    save.levels.power = 12;
+    expect(checkAchievements(save).length).toBe(5);
+    expect(rowDone(save, 0)).toBe(true);
+    expect(rowDone(save, 1)).toBe(false);
+    // 2回目は何も増えない
+    expect(checkAchievements(save).length).toBe(0);
+  });
+});
