@@ -24,6 +24,11 @@ export const SIM_HZ = 60;
 /** 逆探知ゲージが満タンになるまでの基本秒数 */
 export const BASE_TRACE_SECONDS = 30;
 
+/** 圧縮機能の倍率（1段階ごと） */
+export const COMPRESS_BALLS = 0.1;
+export const COMPRESS_POWER = 30;
+export const COMPRESS_HIT_GAIN = 300;
+
 /** 画面上のボール数の上限（PC・スマホ共通。攻略上の差をなくすため）。超えた分は「過剰複製」として威力に変換する */
 export const BALL_CAP = 500;
 

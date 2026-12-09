@@ -1,17 +1,21 @@
 /**
  * ミッションのタブ。
- * 小タブで「通常 / プレステージ / チャレンジング」を切り替える（後の2つは今後追加）。
+ * 小タブで「通常 / プレステージ / シンギュラリティ」を切り替える。
  */
 import { canChallenge, DIFFICULTIES, missionOpen, MISSIONS, type MissionId } from './missions';
 import { canStartPMission, pmCleared, PMISSIONS, pmUnlocked, type PMissionId } from './prestige';
 import type { SaveData } from './save';
+import {
+  canStartSMission, COMPUTE_PER_MISSION, SM_CHAIN_DEPTH, smDepth, SMISSIONS, smOpen, smUnlocked, type SMissionId,
+} from './singularity';
+import { SING_RESET_TEXT } from './ui-singularity';
 
-type SubTab = 'normal' | 'prestige' | 'challenge';
+type SubTab = 'normal' | 'prestige' | 'singularity';
 
-const SUB_TABS: { id: SubTab; name: string; lock?: string }[] = [
+const SUB_TABS: { id: SubTab; name: string }[] = [
   { id: 'normal', name: '通常ミッション' },
   { id: 'prestige', name: 'プレステージミッション' },
-  { id: 'challenge', name: 'チャレンジングミッション', lock: 'アセンション後に解放（今後追加）' },
+  { id: 'singularity', name: 'シンギュラリティミッション' },
 ];
 
 const LOCK = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
@@ -21,6 +25,8 @@ export interface MissionHandlers {
   abortMission(): void;
   startPMission(id: PMissionId): void;
   abortPMission(): void;
+  startSMission(id: SMissionId): void;
+  endSMission(): void;
 }
 
 export class MissionPanel {
@@ -36,7 +42,8 @@ export class MissionPanel {
     const st = this.save.missions;
     const active = st.active;
     // プレステージミッションは実績9行目で解放
-    const lockOf = (t: (typeof SUB_TABS)[number]) => t.lock ?? (t.id === 'prestige' && !pmUnlocked(this.save) ? '実績の9行目をそろえると解放' : undefined);
+    const lockOf = (t: (typeof SUB_TABS)[number]) => (t.id === 'prestige' && !pmUnlocked(this.save) ? '実績の9行目をそろえると解放'
+      : t.id === 'singularity' && !smUnlocked(this.save) ? '実績の12行目をそろえると解放' : undefined);
     const subs = SUB_TABS.map((t) => `<button class="sub-tab${t.id === this.sub ? ' on' : ''}${lockOf(t) ? ' locked' : ''}" data-sub="${t.id}">${lockOf(t) ? LOCK : ''}${t.name}</button>`).join('');
     const subDef = SUB_TABS.find((t) => t.id === this.sub)!;
 
@@ -46,6 +53,8 @@ export class MissionPanel {
       body = `<p class="placeholder">${LOCK} <b>${lock}</b></p>`;
     } else if (this.sub === 'prestige') {
       body = this.prestigeBody();
+    } else if (this.sub === 'singularity') {
+      body = this.singularityBody();
     } else {
       body = MISSIONS.map((m) => {
         const cleared = st.cleared[m.id];
@@ -118,11 +127,56 @@ export class MissionPanel {
         '深度100をクリアすると弱体化が解け、報酬がもらえます。',
         '（この確認はオプションでオフにできます）',
       ].join('\n');
-      if (!this.save.settings.pmWarn || confirm(msg)) this.h.startPMission(def.id);
+      if (!this.save.settings.warnPrestige || confirm(msg)) this.h.startPMission(def.id);
     }));
     this.root.querySelectorAll<HTMLButtonElement>('[data-act="pm-abort"]').forEach((b) => b.addEventListener('click', () => {
       if (confirm('プレステージミッションを中断しますか？\n弱体化が解けるだけで、リセットされた状態は元に戻りません（報酬はもらえません）。')) this.h.abortPMission();
     }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-act="sm-start"]').forEach((b) => b.addEventListener('click', () => {
+      const def = SMISSIONS.find((m) => m.id === b.dataset.id)!;
+      const msg = [
+        `シンギュラリティミッション「${def.name}」を始めますか？`, '',
+        'シンギュラリティと同じものがリセットされます（トークンなどはもらえません）。', ...SING_RESET_TEXT, '',
+        `弱体化: ${def.debuff}`,
+        '「終了」を押すまで、弱体化を受けたままどこまで深く潜れるかの記録をとります。',
+      ].join('\n');
+      if (!this.save.settings.warnSingularity || confirm(msg)) this.h.startSMission(def.id);
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-act="sm-end"]').forEach((b) => b.addEventListener('click', () => {
+      if (confirm('シンギュラリティミッションを終了しますか？\n記録は残り、弱体化が解けます（リセットされた状態は元に戻りません）。')) this.h.endSMission();
+    }));
+  }
+
+  /** シンギュラリティミッションの一覧 */
+  private singularityBody(): string {
+    const s = this.save;
+    const active = s.sing.mission;
+    const intro = '<p class="pr-note">強い弱体化を受けたまま、どこまで深く潜れるかを競います。効果は、それぞれのミッションで今までに到達した最も深い深度で決まります（下がることはありません）。記録が10深度更新されるごとにコンピュートを1個もらえます。挑戦中もプレステージはできます（記録はプレステージをまたいで続きます）。</p>';
+    return intro + SMISSIONS.map((m, i) => {
+      const open = smOpen(s, m.id);
+      const isActive = active === m.id;
+      const best = s.sing.best[m.id];
+      if (!open) {
+        return `<div class="mission locked"><div class="ms-head">
+            <div class="ms-ico"><svg viewBox="0 0 24 24">${m.icon}</svg></div>
+            <div><div class="ms-name">${m.name}<span>${m.sub}</span></div>
+              <div class="ms-desc">${LOCK} ${SMISSIONS[i - 1].name} で深度${SM_CHAIN_DEPTH}に到達すると解放</div></div>
+          </div></div>`;
+      }
+      const btn = isActive
+        ? '<button class="mini-btn danger" data-act="sm-end">終了</button>'
+        : `<button class="mini-btn" data-act="sm-start" data-id="${m.id}" ${canStartSMission(s, m.id) ? '' : 'disabled'}>挑戦</button>`;
+      return `<div class="mission pmission smission${isActive ? ' active' : ''}">
+        <div class="ms-head">
+          <div class="ms-ico"><svg viewBox="0 0 24 24">${m.icon}</svg></div>
+          <div><div class="ms-name">${m.name}<span>${m.sub}</span></div>
+            <div class="ms-desc">弱体化: ${m.debuff}</div>
+            <div class="ms-reward">効果: ${m.effect(smDepth(s, m.id))}</div>
+            <div class="ms-lock">記録: 深度${best} ・ コンピュート ${Math.min(COMPUTE_PER_MISSION, Math.floor(best / 10))} / ${COMPUTE_PER_MISSION}${isActive ? '（挑戦中）' : ''}</div></div>
+          <div class="pm-btn">${btn}</div>
+        </div>
+      </div>`;
+    }).join('');
   }
 
   /** プレステージミッションの一覧 */
@@ -139,7 +193,7 @@ export class MissionPanel {
       return `<div class="mission pmission${isActive ? ' active' : ''}${done ? ' done' : ''}">
         <div class="ms-head">
           <div class="ms-ico"><svg viewBox="0 0 24 24">${m.icon}</svg></div>
-          <div><div class="ms-name">${m.name}<span>${m.sub}・${m.level}</span></div>
+          <div><div class="ms-name">${m.name}<span>${m.sub}</span></div>
             <div class="ms-desc">弱体化: ${m.debuff}</div>
             <div class="ms-reward">${done ? '<span class="ms-done">✓ クリア済み</span> ' : '報酬: '}${m.reward}</div>
             ${isActive ? '<div class="ms-lock">挑戦中（深度100をクリアすると達成）</div>' : ''}</div>

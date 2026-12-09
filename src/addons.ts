@@ -2,7 +2,7 @@
  * アドオン（装備）の定義・抽選・効果の計算。
  * 数値は docs/GAME_DESIGN.md の表に合わせる。
  */
-import { formatBytes } from './format';
+import { formatBytes, formatNum } from './format';
 import { addMods, emptyMods, type ModKey, type Mods } from './mods';
 
 export type AddonId =
@@ -15,7 +15,7 @@ export type AddonId =
   | 'ddos' | 'botnet' | 'cryptojacker'
   | 'sqli' | 'privesc' | 'keylogger'
   | 'payload' | 'persistence' | 'exfiltration'
-  | 'rowhammer' | 'daemon' | 'typosquatting';
+  | 'blueprint' | 'daemon' | 'typosquatting';
 
 export type Role = 'short' | 'long' | 'farm';
 
@@ -42,8 +42,8 @@ export const MAX_SLOTS = 5;
 export const INVENTORY_CAP = 30;
 
 /** 数値のぶれ（表の値の 85%〜115%） */
-const ROLL_MIN = 0.85;
-const ROLL_MAX = 1.15;
+export const ROLL_MIN = 0.85;
+export const ROLL_MAX = 1.15;
 
 /** ミッション LOCKDOWN で落ちやすくなるレア度 */
 const RARITY_DROP_BETTER = [0.5, 0.35, 0.12, 0.03, 0];
@@ -61,14 +61,18 @@ export const perks = {
   betterRarity: false,
   /** 追加効果の倍率 */
   extraMult: 1,
-  /** 強化されたアドオン（名前に + が付く）が手に入るか（LOCKDOWN レベル5） */
+  /** 強化されたアドオン（名前に + が付く）が手に入るか（今は使っていない。+ はアップデートでだけ手に入る） */
   plusItems: false,
+  /** + のアドオンを分解したときのフラグメントの倍率（実績 SALVAGE MODE で100倍） */
+  plusFragMult: 1,
 };
+/** + のアドオンを合成・リロールするときのフラグメントの倍率 */
+export const PLUS_FRAGMENT_COST = 100;
 export const BASE_PERKS = { ...perks };
 
-/** 分解で手に入るフラグメント */
-export function fragmentsFor(rarity: Rarity): number {
-  return FRAGMENTS[rarity] * perks.fragMult;
+/** 分解で手に入るフラグメント（plus: + のアドオンか） */
+export function fragmentsFor(rarity: Rarity, plus = false): number {
+  return FRAGMENTS[rarity] * perks.fragMult * (plus ? perks.plusFragMult : 1);
 }
 
 export interface AddonDef {
@@ -77,16 +81,30 @@ export interface AddonDef {
   role: Role;
   /** 落ちる深度の範囲 */
   band: [number, number];
-  /** 主効果が足される能力値 */
-  key: ModKey;
+  /** 主効果が足される能力値（Blueprint は能力値に足さない） */
+  key?: ModKey;
   /** レア度ごとの主効果（目安の値） */
   values: [number, number, number, number, number];
   /** レア度によらない代償（主効果と一緒に付く） */
   penalty?: Partial<Mods>;
   /** 効果の説明（値を入れる） */
   text(v: number): string;
+  /** 状況によって効き方が変わるものの、今の効力（説明のうしろに付ける） */
+  now?(v: number, ctx: EffectContext): string;
   /** アイコン（24×24 の SVG の中身） */
   icon: string;
+}
+
+/** 今の効力を出すのに使う、プレイの状況 */
+export interface EffectContext {
+  /** クリアしたミッションのレベルの合計（Payload） */
+  missionLevels: number;
+  /** 最も深く到達した深度 */
+  maxDepth: number;
+  /** 今選んでいる深度 */
+  depth: number;
+  /** 所持データ（Daemon） */
+  heldData: number;
 }
 
 const pct = (v: number) => {
@@ -97,8 +115,24 @@ const pct = (v: number) => {
 /** 回数の表示（2回分、4.5回分） */
 const times = (v: number) => `${trim2(v)}回分`;
 const trim2 = (v: number) => String(Math.round(v * 100) / 100);
+const trim3 = (v: number) => String(Math.round(v * 1000) / 1000);
 /** 小さな割合の表示（0.0025% など） */
 const pctFine = (v: number) => `${Number((v * 100).toPrecision(2))}%`;
+/** Blueprint の効果時間の表示（分の値） */
+const minutes = (v: number) => {
+  const s = Math.round(v * 60);
+  return s % 60 === 0 ? `${s / 60}分` : `${Math.floor(s / 60)}分${s % 60}秒`;
+};
+/** 残り時間の表示（「1時間2分」「3分4秒」） */
+export function formatLeft(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}時間${m}分`;
+  return m > 0 ? `${m}分${s % 60}秒` : `${s}秒`;
+}
+/** 浅いステージで効くもの（Exfiltration など）が、今選んでいる深度で効くか */
+const shallowNow = (c: EffectContext) => (c.depth < c.maxDepth ? `深度${c.depth}では有効` : `深度${c.depth}では無効（深度${c.maxDepth - 1}まで有効）`);
 
 export const ADDONS: AddonDef[] = [
   {
@@ -159,6 +193,7 @@ export const ADDONS: AddonDef[] = [
   {
     id: 'ransom', name: 'Ransomware', role: 'farm', band: [31, 40], key: 'ransomPct',
     values: [0.02, 0.03, 0.045, 0.065, 0.09], text: (v) => `クリアした時点で、逆探知ゲージの残り1%ごとにクリアボーナス +${pct(v)}`,
+    now: (v) => `ゲージが50%残っていれば +${pct(v * 50)}`,
     icon: '<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 14v4"/>',
   },
   {
@@ -227,6 +262,7 @@ export const ADDONS: AddonDef[] = [
   {
     id: 'payload', name: 'Payload', role: 'short', band: [81, 90], key: 'missionLevelPowerPct',
     values: [0.10, 0.16, 0.24, 0.35, 0.50], text: (v) => `クリアしたミッションのレベル1つごとに、ボール威力 +${pct(v)}`,
+    now: (v, c) => `現在 +${pct(v * c.missionLevels)}（${c.missionLevels} レベル分）`,
     icon: '<path d="M12 2l3 6-3 2-3-2z"/><path d="M9 8l-3 9h12l-3-9"/><path d="M8 21h8"/>',
   },
   {
@@ -237,16 +273,20 @@ export const ADDONS: AddonDef[] = [
   {
     id: 'exfiltration', name: 'Exfiltration', role: 'farm', band: [81, 90], key: 'shallowClearPct',
     values: [2.0, 3.0, 4.5, 6.5, 9.0], text: (v) => `最も深く到達した深度より浅いステージでは、クリアボーナス ×${trim2(1 + v)}`,
+    now: (_v, c) => shallowNow(c),
     icon: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v4h16v-4"/>',
   },
   {
-    id: 'rowhammer', name: 'Rowhammer', role: 'short', band: [91, 100], key: 'pctHpDmg',
-    values: [0.000025, 0.00004, 0.00006, 0.00009, 0.00013], text: (v) => `衝突するたびに、今の層へ最大耐久値の ${pctFine(v)} の追加ダメージ`,
-    icon: '<rect x="3" y="4" width="18" height="4"/><rect x="3" y="10" width="18" height="4"/><rect x="3" y="16" width="18" height="4"/><path d="M14 2l-3 20"/>',
+    // 主効果の値は効果時間（分。ぶれはない）。装備している間だけ時間が減り、リロールしても元に戻らない
+    id: 'blueprint', name: 'Blueprint', role: 'short', band: [91, 100],
+    values: [3, 5, 8, 11, 15],
+    text: (v) => `左隣のスロットのアドオンの効果（追加効果を含む）をコピーする。効果時間 ${minutes(v)}（装備している間だけ減る）`,
+    icon: '<rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 9v12"/><path d="M13 13h5v5h-5z" stroke-dasharray="2 1.5"/>',
   },
   {
     id: 'daemon', name: 'Daemon', role: 'long', band: [91, 100], key: 'heldDataHitGain',
     values: [0.05, 0.08, 0.12, 0.18, 0.26], text: (v) => `所持データに応じて、衝突ごとの威力上昇 +（所持データの4乗根 × ${trim2(v)}）`,
+    now: (v, c) => `現在 +${formatNum(v * Math.pow(Math.max(0, c.heldData), 0.25))}（所持データ ${formatBytes(c.heldData)}）`,
     icon: '<circle cx="12" cy="9" r="6"/><path d="M7 4L5 1M17 4l2-3"/><path d="M9 9h.01M15 9h.01"/><path d="M8 18l4 4 4-4M12 15v7"/>',
   },
   {
@@ -265,46 +305,140 @@ type Five = [number, number, number, number, number];
  */
 export const PLUS_VALUES: Record<AddonId, Five> = {
   // 深度1〜10
-  boost: [1.5, 2.4, 3.6, 5.2, 7.5],
-  stealth: [0.10, 0.14, 0.18, 0.23, 0.28],
+  boost: [6.0, 8.0, 11.0, 15.0, 20.0],
+  stealth: [0.22, 0.26, 0.30, 0.35, 0.42],
   miner: [3.0, 4.8, 7.2, 10.5, 15.0],
   // 深度11〜20
-  overclock: [0.20, 0.28, 0.38, 0.50, 0.65],
+  overclock: [0.45, 0.55, 0.68, 0.82, 1.00],
   rootkit: [5.0, 8.0, 12.0, 18.0, 26.0],
   cache: [8.0, 13.0, 20.0, 30.0, 45.0],
   // 深度21〜30
+  brute: [10.0, 15.0, 22.0, 32.0, 45.0],
+  replicator: [0.40, 0.48, 0.58, 0.70, 0.85],
+  sniffer: [0.16, 0.20, 0.25, 0.31, 0.38],
+  // 深度31〜40
+  exploit: [0.30, 0.36, 0.43, 0.52, 0.62],
+  overflow: [2.5, 3.6, 5.2, 7.5, 11.0],
+  ransom: [0.12, 0.16, 0.22, 0.30, 0.40],
+  // 深度41〜50
+  overload: [15.0, 20.0, 28.0, 38.0, 52.0],
+  chain: [12, 17, 24, 33, 45],
+  phishing: [0.08, 0.11, 0.15, 0.21, 0.29],
+  // 深度51〜60
+  heartbleed: [0.68, 0.76, 0.85, 0.93, 1.00],
+  forkbomb: [80, 120, 170, 240, 340],
+  darkmarket: [2.0, 3.0, 4.5, 6.5, 9.0],
+  // 深度61〜70
+  ddos: [6.0, 8.5, 12.0, 16.0, 22.0],
+  botnet: [5.0, 7.5, 11.0, 15.5, 22.0],
+  cryptojacker: [10.0, 16.0, 25.0, 37.0, 55.0],
+  // 深度71〜80
+  sqli: [9.0, 13.0, 18.0, 25.0, 35.0],
+  privesc: [1.50, 2.10, 3.00, 4.20, 6.00],
+  keylogger: [0.30, 0.38, 0.48, 0.60, 0.75],
+  // 深度81〜90
+  payload: [0.55, 0.75, 1.00, 1.35, 1.80],
+  persistence: [0.70, 0.75, 0.80, 0.85, 0.90],
+  exfiltration: [12.0, 19.0, 29.0, 43.0, 65.0],
+  // 深度91〜100
+  blueprint: [20, 30, 40, 50, 60],
+  daemon: [0.35, 0.48, 0.65, 0.88, 1.20],
+  typosquatting: [5e7, 1.5e8, 5e8, 1.5e9, 5e9],
+};
+
+/**
+ * 版7（2026-12-09 の見直し前）の + の主効果。古いセーブのアドオンを新しい表に合わせるのに使う
+ */
+const OLD_V7_PLUS: Partial<Record<AddonId, Five>> = {
+  boost: [1.5, 2.4, 3.6, 5.2, 7.5], stealth: [0.10, 0.14, 0.18, 0.23, 0.28], exploit: [0.18, 0.23, 0.29, 0.36, 0.45],
+  overload: [6.0, 8.5, 12.0, 16.5, 23.0], heartbleed: [0.35, 0.45, 0.57, 0.70, 0.85], forkbomb: [30, 45, 65, 90, 125],
+  darkmarket: [0.4, 0.6, 0.9, 1.3, 1.8], payload: [0.25, 0.38, 0.55, 0.80, 1.15],
+};
+/** 版8 の + の主効果（版9で上げたもの） */
+const OLD_V8_PLUS: Partial<Record<AddonId, Five>> = {
+  overclock: [0.20, 0.28, 0.38, 0.50, 0.65],
   brute: [6.0, 10.0, 15.0, 23.0, 35.0],
   replicator: [0.20, 0.26, 0.33, 0.42, 0.55],
   sniffer: [0.06, 0.09, 0.12, 0.16, 0.22],
-  // 深度31〜40
-  exploit: [0.18, 0.23, 0.29, 0.36, 0.45],
   overflow: [1.5, 2.4, 3.6, 5.2, 7.5],
   ransom: [0.06, 0.09, 0.13, 0.18, 0.25],
-  // 深度41〜50
-  overload: [6.0, 8.5, 12.0, 16.5, 23.0],
   chain: [6, 9, 13, 18, 25],
   phishing: [0.025, 0.04, 0.06, 0.09, 0.13],
-  // 深度51〜60
-  heartbleed: [0.35, 0.45, 0.57, 0.70, 0.85],
-  forkbomb: [30, 45, 65, 90, 125],
-  darkmarket: [0.4, 0.6, 0.9, 1.3, 1.8],
-  // 深度61〜70
   ddos: [3.0, 4.5, 6.5, 9.0, 12.5],
   botnet: [3.0, 4.8, 7.2, 10.5, 15.0],
-  cryptojacker: [10.0, 16.0, 25.0, 37.0, 55.0],
-  // 深度71〜80
   sqli: [6.0, 9.0, 13.0, 19.0, 27.0],
   privesc: [0.75, 1.10, 1.60, 2.25, 3.25],
   keylogger: [0.12, 0.18, 0.26, 0.36, 0.50],
-  // 深度81〜90
-  payload: [0.25, 0.38, 0.55, 0.80, 1.15],
   persistence: [0.35, 0.45, 0.55, 0.68, 0.80],
-  exfiltration: [12.0, 19.0, 29.0, 43.0, 65.0],
-  // 深度91〜100
-  rowhammer: [0.00004, 0.00006, 0.00009, 0.00013, 0.00019],
   daemon: [0.08, 0.12, 0.18, 0.26, 0.38],
-  typosquatting: [5e7, 1.5e8, 5e8, 1.5e9, 5e9],
 };
+/** LEGENDARY 以上の + に付く追加効果の倍率（版9から） */
+export const PLUS_EXTRA_MULT = 3;
+
+/** + のアドオンにだけ付く、2つ目の効果 */
+export interface PlusBonusDef {
+  /** レア度ごとの値（主効果と同じぶれがかかる） */
+  values: Five;
+  /** ぶれをかけない（決まった効果） */
+  fixed?: boolean;
+  mods(v: number): Partial<Mods>;
+  text(v: number): string;
+}
+
+export const PLUS_BONUS: Partial<Record<AddonId, PlusBonusDef>> = {
+  // 説明に出ない効果: ステージ開始時、ボールが最初の層の少し上から勢いよく落ちてくる（fastStart）
+  overclock: {
+    values: [0.75, 0.75, 0.75, 0.75, 0.75], fixed: true, mods: (v) => ({ clearFxCut: v, fastStart: 1 }),
+    text: (v) => `ステージクリアの演出が ${Math.round(1 / (1 - v))}分の1の長さになる`,
+  },
+  boost: { values: [0.01, 0.015, 0.02, 0.03, 0.04], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
+  rootkit: { values: [0.012, 0.018, 0.024, 0.034, 0.045], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
+  brute: { values: [0.014, 0.02, 0.027, 0.038, 0.05], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
+  // Payload+ の指数は、クリアしたミッションの数によらない決まった値（ぶれはかかる）
+  payload: { values: [0.03, 0.045, 0.06, 0.08, 0.11], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
+  // DataMiner+: 装備している間、主効果が上がり続ける（minerGrowth）
+  miner: {
+    values: [1, 1, 1, 1, 1], fixed: true, mods: () => ({}),
+    text: () => `装備している間、主効果が上がり続ける（${MINER_GROW_SECONDS / 3600}時間で2倍。外すと元に戻る）`,
+  },
+  stealth: { values: [0.015, 0.02, 0.03, 0.04, 0.05], mods: (v) => ({ breakHeal: v }), text: (v) => `層を1枚壊すたびに、逆探知ゲージが ${pct(v)} 回復` },
+  exploit: { values: [0.08, 0.11, 0.15, 0.20, 0.27], mods: (v) => ({ doubleCrit: v }), text: (v) => `ダブルクリティカル率 +${pct(v)}` },
+  overload: { values: [0.02, 0.03, 0.04, 0.055, 0.075], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
+  heartbleed: {
+    values: [0.15, 0.20, 0.27, 0.36, 0.48], mods: (v) => ({ halfHpDoubleCrit: v }),
+    text: (v) => `耐久値が半分を切った層へのダブルクリティカル率 +${pct(v)}`,
+  },
+  persistence: {
+    values: [3.0, 4.5, 6.5, 9.0, 13.0], mods: (v) => ({ revivePowerPct: v }),
+    text: (v) => `ゲージが戻ったあと、そのステージの間ボール威力 +${pct(v)}`,
+  },
+  // Daemon+: 4乗根では深い深度で誤差になるため、所持データにそのまま比例する分を足す（2026-12-10）
+  // 所持データがボール威力の約100倍のとき、EPIC+ で1回の衝突ごとに威力の約0.5%ずつ上がる
+  daemon: {
+    values: [2e-5, 3e-5, 5e-5, 8e-5, 1.2e-4], mods: (v) => ({ heldDataHitGainLin: v }),
+    text: (v) => `衝突ごとの威力上昇 +（所持データの ${pctFine(v)}）`,
+  },
+  typosquatting: {
+    values: [1e-6, 1.5e-6, 2.5e-6, 4e-6, 6e-6], mods: (v) => ({ hitKeyPct: v }),
+    text: (v) => `衝突するたびに、今プレステージしたときにもらえるキーの ${pctFine(v)} を獲得`,
+  },
+};
+
+/** DataMiner+ の主効果が2倍になるまでの、装備している秒数（そのあとも同じ速さで上がり続ける） */
+export const MINER_GROW_SECONDS = 3600;
+
+/** DataMiner+ の主効果にかかる倍率（1 + 続けて装備している秒数 / 1時間）。ほかのアドオンは 1 */
+export function minerGrowth(item: AddonItem): number {
+  if (item.id !== 'miner' || !item.plus) return 1;
+  return 1 + (item.worn ?? 0) / MINER_GROW_SECONDS;
+}
+
+/** + の2つ目の効果の実際の値（主効果のぶれをそのまま使う）。付かないものは null */
+export function plusBonusValue(item: AddonItem): number | null {
+  const b = item.plus ? PLUS_BONUS[item.id] : undefined;
+  if (!b) return null;
+  return b.values[item.rarity] * (b.fixed ? 1 : item.main / PLUS_VALUES[item.id][item.rarity]);
+}
 
 /** レア度ごとの主効果の表（+ かどうかで変わる） */
 export function valuesOf(id: AddonId, plus = false): Five {
@@ -324,6 +458,8 @@ export interface ExtraDef {
   value: number;
   mods(v: number): Partial<Mods>;
   text(v: number): string;
+  /** 状況によって効き方が変わるものの、今の効力 */
+  now?(v: number, ctx: EffectContext): string;
 }
 
 export const EXTRAS: ExtraDef[] = [
@@ -336,7 +472,9 @@ export const EXTRAS: ExtraDef[] = [
     id: 's_swarm', role: 'short', value: 0.8, mods: (v) => ({ startBallsPct: v, tracePenaltyPct: 0.2 }),
     text: (v) => `初期ボール数 +${pct(v)}（代償: 逆探知速度 +20%）`,
   },
-  { id: 's_depth', role: 'short', value: 0.03, mods: (v) => ({ perDepthPowerPct: v }), text: (v) => `最も深く到達した深度1つごとに、ボール威力 +${pct(v)}` },
+  { id: 's_depth', role: 'short', value: 0.03, mods: (v) => ({ perDepthPowerPct: v }), text: (v) => `最も深く到達した深度1つごとに、ボール威力 +${pct(v)}`,
+    now: (v, c) => `現在 +${pct(v * c.maxDepth)}（深度${c.maxDepth}）`,
+  },
   { id: 's_crit', role: 'short', value: 0.08, mods: (v) => ({ critChance: v }), text: (v) => `クリティカル率 +${pct(v)}` },
   { id: 's_overflow', role: 'short', value: 0.6, mods: (v) => ({ overflowPct: v }), text: (v) => `過剰複製の倍率 +${pct(v)}` },
   { id: 's_start', role: 'short', value: 2.5, mods: (v) => ({ startPowerPct: v }), text: (v) => `ステージ開始から10秒間、ボール威力 +${pct(v)}` },
@@ -374,6 +512,7 @@ export const EXTRAS: ExtraDef[] = [
   {
     id: 'f_shallow', role: 'farm', value: 0.8, mods: (v) => ({ shallowClearPct: v }),
     text: (v) => `最も深く到達した深度より浅いステージでは、クリアボーナス ×${trim2(1 + v)}`,
+    now: (_v, c) => shallowNow(c),
   },
 ];
 
@@ -389,6 +528,23 @@ export interface AddonItem {
   extras: { id: string; v: number }[];
   /** 強化されたアドオン（名前に + が付く）か */
   plus?: boolean;
+  /** Blueprint: 装備していた秒数（リロールやアップデートでは元に戻らない） */
+  used?: number;
+  /** DataMiner+: 続けて装備している秒数（外すと0に戻る） */
+  worn?: number;
+}
+
+export const BLUEPRINT: AddonId = 'blueprint';
+
+/** 主効果にぶれがあるか（Blueprint の効果時間は決まった値） */
+export function hasRoll(id: AddonId): boolean {
+  return id !== BLUEPRINT;
+}
+
+/** Blueprint の残りの効果時間（秒）。Blueprint でなければ Infinity */
+export function blueprintLeft(item: AddonItem): number {
+  if (item.id !== BLUEPRINT) return Infinity;
+  return Math.max(0, item.main * 60 - (item.used ?? 0));
 }
 
 /**
@@ -409,14 +565,14 @@ export function poolFor(depth: number): AddonDef[] {
   return ADDONS.filter((a) => bandOf(a.band[0]) === band);
 }
 
-/** 並べ替えの順: レア度の高い順 → 役割（BURST, SIEGE, HARVEST）→ 定義の順（内部番号）→ 入手した順 */
+/** 並べ替えの順: + のついたもの → レア度の高い順 → 役割（BURST, SIEGE, HARVEST）→ 定義の順（内部番号）→ 入手した順 */
 const ROLE_ORDER: Record<Role, number> = { short: 0, long: 1, farm: 2 };
 const ADDON_INDEX = Object.fromEntries(ADDONS.map((a, i) => [a.id, i])) as Record<AddonId, number>;
 export function compareItems(a: AddonItem, b: AddonItem): number {
-  return b.rarity - a.rarity
+  return Number(!!b.plus) - Number(!!a.plus)
+    || b.rarity - a.rarity
     || ROLE_ORDER[ADDON_BY_ID[a.id].role] - ROLE_ORDER[ADDON_BY_ID[b.id].role]
     || ADDON_INDEX[a.id] - ADDON_INDEX[b.id]
-    || Number(!!b.plus) - Number(!!a.plus)
     || a.uid - b.uid;
 }
 
@@ -438,9 +594,11 @@ export function makeItem(
   plus = perks.plusItems,
 ): AddonItem {
   const def = ADDON_BY_ID[id];
-  const main = valuesOf(id, plus)[rarity] * (fixedRoll ?? roll(rand, rollMin));
+  const r = roll(rand, rollMin);
+  const main = valuesOf(id, plus)[rarity] * (hasRoll(id) ? fixedRoll ?? r : 1);
   const extras: AddonItem['extras'] = [];
-  const count = rarity >= LEGENDARY ? rarity - LEGENDARY + 1 : 0;
+  // Blueprint には追加効果が付かない
+  const count = rarity >= LEGENDARY && id !== BLUEPRINT ? rarity - LEGENDARY + 1 : 0;
   for (let k = 0; k < count; k++) {
     // 同じ役割から 60%、ほかの役割からそれぞれ 20%
     const r = rand();
@@ -448,7 +606,7 @@ export function makeItem(
     const role = r < 0.6 ? def.role : r < 0.8 ? others[0] : others[1];
     const pool = EXTRAS.filter((e) => e.role === role && !extras.some((x) => x.id === e.id));
     const e = pool[Math.floor(rand() * pool.length)];
-    const scale = rarity === ZERO_DAY ? 1.5 : 1;
+    const scale = (rarity === ZERO_DAY ? 1.5 : 1) * (plus ? PLUS_EXTRA_MULT : 1);
     extras.push({ id: e.id, v: e.value * scale * roll(rand, rollMin) });
   }
   const item: AddonItem = { uid, id, rarity, main, extras };
@@ -456,19 +614,35 @@ export function makeItem(
   return item;
 }
 
-/** アドオン1つの効果 */
-export function itemMods(item: AddonItem): Partial<Mods> {
+const def0 = (item: AddonItem) => ADDON_BY_ID[item.id];
+
+/** アドオン1つの効果。copy なら Blueprint でコピーしたもの（代償は重ねない） */
+export function itemMods(item: AddonItem, copy = false): Partial<Mods> {
   const m = emptyMods();
   const def = ADDON_BY_ID[item.id];
-  m[def.key] += item.main;
-  if (def.penalty) addMods(m, def.penalty);
+  if (def.key) m[def.key] += item.main * minerGrowth(item);
+  if (def.penalty && !copy) addMods(m, def.penalty);
   for (const x of item.extras) addMods(m, EXTRA_BY_ID[x.id].mods(x.v * perks.extraMult));
+  const bv = plusBonusValue(item);
+  if (bv !== null) addMods(m, PLUS_BONUS[item.id]!.mods(bv));
   return m;
 }
 
-/** 効果の説明（主効果と追加効果） */
-export function itemLines(item: AddonItem): string[] {
-  return [ADDON_BY_ID[item.id].text(item.main), ...item.extras.map((x) => EXTRA_BY_ID[x.id].text(x.v * perks.extraMult))];
+/**
+ * 効果の説明（主効果と追加効果）。
+ * ctx を渡すと、状況で効き方が変わるもの（Payload、Daemon など）に今の効力を付け足す
+ */
+export function itemLines(item: AddonItem, ctx?: EffectContext): string[] {
+  const line = (d: { text(v: number): string; now?(v: number, c: EffectContext): string }, v: number) =>
+    d.text(v) + (ctx && d.now ? `［${d.now(v, ctx)}］` : '');
+  const bv = plusBonusValue(item);
+  const left = blueprintLeft(item);
+  const bp = left === Infinity ? '' : left > 0 ? `［残り ${formatLeft(left)}］` : '［効果が切れています］';
+  const g = minerGrowth(item);
+  const grow = item.id === 'miner' && item.plus
+    ? `［現在 ×${trim2(g)}：${def0(item).text(item.main * g)}（続けて ${formatLeft(item.worn ?? 0)} 装備）］` : '';
+  const main = line(ADDON_BY_ID[item.id], item.main) + (bv !== null ? ` ・ ${PLUS_BONUS[item.id]!.text(bv)}` : '') + bp + grow;
+  return [main, ...item.extras.map((x) => line(EXTRA_BY_ID[x.id], x.v * perks.extraMult))];
 }
 
 /**
@@ -479,8 +653,11 @@ export function itemLines(item: AddonItem): string[] {
  * 4 → 5: 2026-12-07 条件付きのものが無条件のものより弱くならないように調整
  * 5 → 6: 2026-12-07 SQLInjection を「クリティカルのダメージ倍率」に変更
  * 6 → 7: 2026-12-07 Typosquatting を「衝突するたびにデータ」に変更
+ * 7 → 8: 2026-12-09 + のアドオンの見直し（Boost+ などを強く、+ だけの2つ目の効果）
+ * 8 → 9: 2026-12-09 + のアドオンの見直し（残り16種類を強く、LEGENDARY 以上の + の追加効果 ×3）
+ * 9 → 10: 2026-12-09 Rowhammer をやめて Blueprint に置き換え（レア度と + はそのまま）
  */
-export const ADDON_VALUES_VERSION = 7;
+export const ADDON_VALUES_VERSION = 10;
 const OLD_V6_MAIN: Partial<Record<AddonId, number[]>> = { typosquatting: [5000, 15000, 50000, 150000, 500000] };
 const OLD_V6_PLUS: Partial<Record<AddonId, number[]>> = { typosquatting: [1e9, 3e9, 1e10, 3e10, 1e11] };
 const OLD_V5_MAIN: Partial<Record<AddonId, number[]>> = { sqli: [0.10, 0.15, 0.20, 0.28, 0.40] };
@@ -513,9 +690,19 @@ const OLD_V1_EXTRA: Record<string, number> = {
   f_data: 0.25, f_boss: 1.5, f_drop: 0.03, f_hit: 0.005, f_early: 0.6, f_fail: 1.0,
 };
 
+/** 版7の時点の表（版8で変えた + の値は、変える前のもの） */
+const valuesAtV7 = (id: AddonId, plus?: boolean): Five => (plus ? OLD_V7_PLUS[id] ?? OLD_V8_PLUS[id] ?? PLUS_VALUES[id] : ADDON_BY_ID[id].values);
+
 /** 古い表で作られたアドオンの値を、ぶれ（85%〜115%）を保ったまま新しい表に合わせる */
 export function migrateItems(items: AddonItem[], fromVersion: number): void {
   for (const it of items) {
+    // 版10: Rowhammer は、同じレア度・ぶれの Blueprint にする（追加効果は付かない）
+    if ((it.id as string) === 'rowhammer') {
+      it.id = BLUEPRINT;
+      it.main = valuesOf(BLUEPRINT, it.plus)[it.rarity];
+      it.extras = [];
+      continue;
+    }
     if (fromVersion < 2) {
       const old = OLD_V1_MAIN[it.id];
       if (old) it.main *= ADDON_BY_ID[it.id].values[it.rarity] / old[it.rarity];
@@ -532,7 +719,7 @@ export function migrateItems(items: AddonItem[], fromVersion: number): void {
     if (fromVersion < 5) {
       const old = (it.plus ? OLD_V4_PLUS : OLD_V4_MAIN)[it.id];
       // 版5の表（そのあと変わったものは版5の時点の値）に合わせる
-      const v5 = (it.plus ? OLD_V5_PLUS : OLD_V5_MAIN)[it.id] ?? valuesOf(it.id, it.plus);
+      const v5 = (it.plus ? OLD_V5_PLUS : OLD_V5_MAIN)[it.id] ?? valuesAtV7(it.id, it.plus);
       if (old) it.main *= v5[it.rarity] / old[it.rarity];
       // 版1からのものは、上で新しい表に合わせ済み
       if (fromVersion >= 2) for (const x of it.extras) if (OLD_V4_EXTRA[x.id]) x.v *= EXTRA_BY_ID[x.id].value / OLD_V4_EXTRA[x.id];
@@ -540,11 +727,20 @@ export function migrateItems(items: AddonItem[], fromVersion: number): void {
     // 版5より前のものは、上で版5の表に合わせてから、さらに版6へ
     if (fromVersion < 6) {
       const old = (it.plus ? OLD_V5_PLUS : OLD_V5_MAIN)[it.id];
-      if (old) it.main *= valuesOf(it.id, it.plus)[it.rarity] / old[it.rarity];
+      if (old) it.main *= valuesAtV7(it.id, it.plus)[it.rarity] / old[it.rarity];
     }
     if (fromVersion < 7) {
       const old = (it.plus ? OLD_V6_PLUS : OLD_V6_MAIN)[it.id];
-      if (old) it.main *= valuesOf(it.id, it.plus)[it.rarity] / old[it.rarity];
+      if (old) it.main *= valuesAtV7(it.id, it.plus)[it.rarity] / old[it.rarity];
+    }
+    if (fromVersion < 8 && it.plus) {
+      const old = OLD_V7_PLUS[it.id];
+      if (old) it.main *= PLUS_VALUES[it.id][it.rarity] / old[it.rarity];
+    }
+    if (fromVersion < 9 && it.plus) {
+      const old = OLD_V8_PLUS[it.id];
+      if (old) it.main *= PLUS_VALUES[it.id][it.rarity] / old[it.rarity];
+      for (const x of it.extras) x.v *= PLUS_EXTRA_MULT;
     }
   }
 }

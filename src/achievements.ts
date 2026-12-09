@@ -1,6 +1,7 @@
 /**
  * 実績。難しさ順に1行5個ずつ並べ、1行そろえると強力な恩恵が得られる。
- * 達成した実績はプレステージやアセンションでもリセットされない（今後追加）。
+ * 達成した実績はプレステージやシンギュラリティでもリセットされない。
+ * 12行目からは、1つずつに強い効果がつく（効果は singularity.ts などで実績の id を見て効かせる）。
  */
 import type { Mods } from './mods';
 import type { SaveData } from './save';
@@ -25,6 +26,19 @@ export interface RowDef {
   rewardText: string;
 }
 
+/** 実績 MASTER KEY: 1回のプレステージでもらうキー（100T） */
+export const MASTER_KEY_KEYS = 1e14;
+/** 実績 CONTAINMENT BREACH: QUARANTINE 中に1つのステージで出す過剰複製の数（2K） */
+export const CONTAINMENT_OVERFLOW = 2000;
+/** 実績 MANUAL OVERRIDE: 通常ミッションのレベルの総数（7種類 × レベル1〜5） */
+export const ALL_MISSION_LEVELS = 35;
+/** 実績 SCALING LAW: トークン1つごとのボール威力・獲得データ量の倍率 */
+export const SCALING_LAW_MULT = 1.2;
+/** 実績 WARM START: シンギュラリティミッション中に買うプレステージスキルの数 */
+export const WARM_START_NODES = 7;
+/** 実績 LOADOUT: シンギュラリティミッション中にクリアする通常ミッションの数 */
+export const LOADOUT_CLEARS = 10;
+
 const row1Reward = { reward: { powerPct: 0.05 }, rewardText: 'ボール威力 +5%' };
 const row2Reward = { reward: { dataPct: 0.05 }, rewardText: '獲得データ量 +5%' };
 const row3Reward = { reward: { critChance: 0.01 }, rewardText: 'クリティカル率 +1%' };
@@ -43,7 +57,22 @@ const row8Reward = { reward: { dataPct: 0.1 }, rewardText: '獲得データ量 +
 const row9Reward = { reward: { keyPct: 0.05 }, rewardText: 'もらえるキー +5%' };
 /** キーで買う強化のうち、買ったマスの数（prestige.ts を import すると循環するのでここで数える） */
 const nodesBought = (s: SaveData) => Object.values(s.prestige.nodes).filter((v) => (v ?? 0) > 0).length;
-const levelsCleared = (s: SaveData) => missionsCleared(s).reduce((a, b) => a + b, 0);
+/** 図鑑に登録したアドオンの種類数 */
+const discoveredCount = (s: SaveData) => ADDONS.filter((a) => s.addons.discovered.includes(a.id)).length;
+const levelsCleared =(s: SaveData) => missionsCleared(s).reduce((a, b) => a + b, 0);
+const row10Reward = { reward: { keyPct: 0.1 }, rewardText: 'もらえるキー +10%' };
+const row11Reward = { reward: { powerPct: 0.1 }, rewardText: 'ボール威力 +10%' };
+/** シンギュラリティミッションの記録（singularity.ts を import すると循環するのでここで読む） */
+const best = (s: SaveData, id: 'entropy' | 'quarantine' | 'deadlock' | 'honeypot') => s.sing.best[id];
+const bestMax = (s: SaveData) => Math.max(best(s, 'entropy'), best(s, 'quarantine'), best(s, 'deadlock'), best(s, 'honeypot'));
+const bestSum = (s: SaveData) => best(s, 'entropy') + best(s, 'quarantine') + best(s, 'deadlock') + best(s, 'honeypot');
+/** シンギュラリティミッションの記録の実績 */
+/** シンギュラリティミッションの表示名（id は deadlock のまま、名前は STARVATION） */
+const SM_NAME = { entropy: 'ENTROPY', quarantine: 'QUARANTINE', deadlock: 'STARVATION', honeypot: 'HONEYPOT' } as const;
+const smAch = (id: string, row: number, name: string, mission: 'entropy' | 'quarantine' | 'deadlock' | 'honeypot', depth: number, rewardText: string, reward: Partial<Mods> = {}): AchievementDef => ({
+  id, row, name, desc: `${SM_NAME[mission]} で深度${depth}に到達する`, reward, rewardText,
+  check: (s) => best(s, mission) >= depth, progress: (s) => [Math.min(depth, best(s, mission)), depth],
+});
 
 export const ACHIEVEMENTS: AchievementDef[] = [
   // 1行目: 深度20を突破するまでに自然にそろう
@@ -135,8 +164,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
   // 5行目: 深度70前後までの目標
   {
-    id: 'new_frontier', row: 4, name: 'NEW FRONTIER', desc: '深度61に到達する', ...row5Reward,
-    check: (s) => s.maxDepth >= 61,
+    id: 'new_frontier', row: 4, name: 'INDEXER', desc: '12種類のアドオンを図鑑に登録する', ...row5Reward,
+    check: (s) => discoveredCount(s) >= 12, progress: (s) => [discoveredCount(s), 12],
   },
   {
     id: 'new_routes', row: 4, name: 'NEW ROUTES', desc: 'BANDWIDTH CAP と ENCRYPTION をどちらもレベル1でクリアする', ...row5Reward,
@@ -169,8 +198,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => s.addons.equipped.every((u) => (s.addons.items.find((i) => i.uid === u)?.rarity ?? -1) >= 3),
   },
   {
-    id: 'critical_storm', row: 5, name: 'CRITICAL STORM', desc: 'クリティカルを累計1,000,000回出す', ...row6Reward,
-    check: (s) => s.stats.crits >= 1e6, progress: (s) => [s.stats.crits, 1e6],
+    id: 'critical_storm', row: 5, name: 'CRITICAL STORM', desc: 'クリティカルを累計500,000回出す', ...row6Reward,
+    check: (s) => s.stats.crits >= 5e5, progress: (s) => [s.stats.crits, 5e5],
   },
   {
     id: 'quad_gate', row: 5, name: 'QUAD GATE', desc: '深度80（4体目のボス）をクリアする', ...row6Reward,
@@ -178,8 +207,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
   // 7行目: 深度90前後までの目標
   {
-    id: 'deep_web', row: 6, name: 'DEEP WEB', desc: '深度81に到達する', ...row7Reward,
-    check: (s) => s.maxDepth >= 81,
+    id: 'deep_web', row: 6, name: 'SALVAGER', desc: 'フラグメントを100所持する', ...row7Reward,
+    check: (s) => s.addons.fragments >= 100, progress: (s) => [Math.floor(s.addons.fragments), 100],
   },
   {
     id: 'back_doors', row: 6, name: 'BACK DOORS', desc: 'TIME BOMB と LOCKDOWN をどちらもレベル1でクリアする', ...row7Reward,
@@ -212,9 +241,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => s.stats.merges >= 50, progress: (s) => [s.stats.merges, 50],
   },
   {
-    id: 'arsenal', row: 7, name: 'ARSENAL', desc: `${ADDONS.length}種類のアドオンをすべて一度は入手する`, ...row8Reward,
-    check: (s) => ADDONS.every((a) => s.addons.discovered.includes(a.id)),
-    progress: (s) => [ADDONS.filter((a) => s.addons.discovered.includes(a.id)).length, ADDONS.length],
+    id: 'arsenal', row: 7, name: 'ARSENAL', desc: `${ADDONS.length}種類のアドオンを図鑑に登録する`, ...row8Reward,
+    check: (s) => discoveredCount(s) >= ADDONS.length,
+    progress: (s) => [discoveredCount(s), ADDONS.length],
   },
   {
     id: 'century', row: 7, name: 'CENTURY', desc: '深度100（5体目のボス）をクリアする', ...row8Reward,
@@ -230,8 +259,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => s.prestige.count >= 2, progress: (s) => [s.prestige.count, 2],
   },
   {
-    id: 'keyring', row: 8, name: 'KEYRING', desc: 'キーを累計30個手に入れる', ...row9Reward,
-    check: (s) => s.prestige.keysTotal >= 30, progress: (s) => [s.prestige.keysTotal, 30],
+    id: 'keyring', row: 8, name: 'KEYRING', desc: 'キーを累計25個手に入れる', ...row9Reward,
+    check: (s) => s.prestige.keysTotal >= 25, progress: (s) => [s.prestige.keysTotal, 25],
   },
   {
     id: 'grid_lock', row: 8, name: 'GRID LOCK', desc: 'キーで買う強化を4つ買う', ...row9Reward,
@@ -240,6 +269,141 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'deeper_still', row: 8, name: 'DEEPER STILL', desc: '深度110に到達する', ...row9Reward,
     check: (s) => s.maxDepth >= 110,
+  },
+  // 10行目: プレステージの中盤
+  {
+    id: 'reboot_loop', row: 9, name: 'REBOOT LOOP', desc: 'プレステージを10回する', ...row10Reward,
+    check: (s) => s.prestige.count >= 10, progress: (s) => [s.prestige.count, 10],
+  },
+  {
+    id: 'keymaster', row: 9, name: 'KEYMASTER', desc: 'キーを累計300個手に入れる', ...row10Reward,
+    check: (s) => s.prestige.keysTotal >= 300, progress: (s) => [s.prestige.keysTotal, 300],
+  },
+  {
+    id: 'half_grid', row: 9, name: 'HALF GRID', desc: 'プレステージスキルを8つ買う', ...row10Reward,
+    check: (s) => nodesBought(s) >= 8, progress: (s) => [nodesBought(s), 8],
+  },
+  {
+    id: 'challenger', row: 9, name: 'CHALLENGER', desc: 'プレステージミッションを3つクリアする', ...row10Reward,
+    check: (s) => s.prestige.cleared.length >= 3, progress: (s) => [s.prestige.cleared.length, 3],
+  },
+  {
+    id: 'sesquicentennial', row: 9, name: 'SESQUICENTENNIAL', desc: '深度150に到達する', ...row10Reward,
+    check: (s) => s.maxDepth >= 150,
+  },
+  // 11行目: プレステージの終盤（そろえるとシンギュラリティの解放）
+  {
+    id: 'clean_sweep', row: 10, name: 'CLEAN SWEEP', desc: 'プレステージミッションを7つすべてクリアする', ...row11Reward,
+    check: (s) => s.prestige.cleared.length >= 7, progress: (s) => [s.prestige.cleared.length, 7],
+  },
+  {
+    id: 'full_grid', row: 10, name: 'FULL GRID', desc: 'プレステージスキルを16マスすべて買う', ...row11Reward,
+    check: (s) => nodesBought(s) >= 16, progress: (s) => [nodesBought(s), 16],
+  },
+  {
+    id: 'jackpot', row: 10, name: 'JACKPOT', desc: '1回のプレステージでキーを500個もらう', ...row11Reward,
+    check: (s) => s.stats.bestKeyGain >= 500, progress: (s) => [s.stats.bestKeyGain, 500],
+  },
+  {
+    id: 'bicentennial', row: 10, name: 'BICENTENNIAL', desc: '深度200に到達する', ...row11Reward,
+    check: (s) => s.maxDepth >= 200,
+  },
+  {
+    id: 'autopilot', row: 10, name: 'AUTOPILOT', desc: '前のプレステージから300秒以内にプレステージする', ...row11Reward,
+    check: (s) => s.stats.autopilot,
+  },
+  // 12行目: シンギュラリティの序盤（1つずつに強い効果。そろえるとシンギュラリティミッションの解放）
+  {
+    id: 'event_horizon', row: 11, name: 'EVENT HORIZON', desc: 'シンギュラリティを1回する', reward: {}, rewardText: 'プロンプトとオートマトンを解放',
+    check: (s) => s.sing.count >= 1,
+  },
+  {
+    id: 'persistence', row: 11, name: 'PERSISTENCE', desc: 'シンギュラリティしたあと、プレステージを1回する', reward: {},
+    rewardText: 'プレステージ・シンギュラリティのとき、装備中のアドオンが消えない',
+    check: (s) => s.sing.count >= 1 && s.prestige.count >= 1,
+  },
+  {
+    id: 'patch_notes', row: 11, name: 'PATCH NOTES', desc: 'シンギュラリティしたあと、プレステージを5回する', reward: {}, rewardText: 'アップデートを解放',
+    check: (s) => s.sing.count >= 1 && s.prestige.count >= 5, progress: (s) => [s.sing.count >= 1 ? s.prestige.count : 0, 5],
+  },
+  {
+    id: 'tokenizer', row: 11, name: 'TOKENIZER', desc: 'トークンを3つ手に入れる', reward: {},
+    rewardText: 'プレステージ・シンギュラリティのとき、フラグメントが消えない',
+    check: (s) => s.sing.tokens >= 3, progress: (s) => [s.sing.tokens, 3],
+  },
+  {
+    id: 'second_singularity', row: 11, name: 'SECOND SINGULARITY', desc: 'シンギュラリティを2回する', reward: {}, rewardText: '圧縮の段階を選べるようになる',
+    check: (s) => s.sing.count >= 2, progress: (s) => [s.sing.count, 2],
+  },
+  // 13行目: シンギュラリティミッション（条件が簡単。そろえるとアップデートを同時に2つ）
+  smAch('salvage_mode', 12, 'SALVAGE MODE', 'entropy', 25, '+ のついたアドオンを分解したときのフラグメントが100倍'),
+  smAch('safe_harbor', 12, 'SAFE HARBOR', 'quarantine', 25, 'シンギュラリティのとき、アドオンが消えない（プレステージのときは消える）'),
+  smAch('backlog', 12, 'BACKLOG', 'deadlock', 25, '10分ごとに、一番上の未クリアの通常ミッションがクリアした状態になる'),
+  {
+    id: 'skill_script', row: 12, name: 'SKILL SCRIPT', desc: '4つのシンギュラリティミッションの記録の合計が深度100になる', reward: {},
+    rewardText: 'プレステージスキルの自動購入',
+    check: (s) => bestSum(s) >= 100, progress: (s) => [Math.min(100, bestSum(s)), 100],
+  },
+  {
+    id: 'hotfix', row: 12, name: 'HOTFIX', desc: 'LEGENDARY のアップデート済みアドオン（LEGENDARY +）を手に入れる', reward: {}, rewardText: 'アップデートの時間が半分になる',
+    check: (s) => s.stats.bestPlusRarity >= 3 || s.addons.items.some((i) => i.plus && i.rarity >= 3),
+  },
+  // 14行目: 条件はふつう（そろえるとシンギュラリティミッションの効果 ×2）
+  {
+    id: 'loadout', row: 13, name: 'LOADOUT', desc: `シンギュラリティミッション中に、通常ミッションを自力で${LOADOUT_CLEARS}個クリアする`, reward: {},
+    rewardText: 'プロンプトの割り当てを、プリセットとして3つまで保存できる',
+    check: (s) => !!s.sing.mission && s.stats.smMissionClears >= LOADOUT_CLEARS,
+    progress: (s) => [s.sing.mission ? Math.min(LOADOUT_CLEARS, s.stats.smMissionClears) : 0, LOADOUT_CLEARS],
+  },
+  smAch('background_task', 13, 'BACKGROUND TASK', 'honeypot', 50, 'ゲームを閉じている間もアップデートが進む'),
+  {
+    id: 'warm_start', row: 13, name: 'WARM START', desc: `シンギュラリティミッション中に、プレステージスキルを${WARM_START_NODES}つ買う`, reward: {},
+    rewardText: 'シンギュラリティの直後、前の周回で1回のプレステージでもらった最大のキーの10%をもらう',
+    check: (s) => !!s.sing.mission && s.stats.smNodes >= WARM_START_NODES,
+    progress: (s) => [s.sing.mission ? Math.min(WARM_START_NODES, s.stats.smNodes) : 0, WARM_START_NODES],
+  },
+  {
+    id: 'auto_tokenize', row: 13, name: 'AUTO TOKENIZE', desc: 'トークンを20個持つ', reward: {}, rewardText: 'トークンの購入の自動化',
+    check: (s) => s.sing.tokens >= 20, progress: (s) => [s.sing.tokens, 20],
+  },
+  {
+    id: 'scaling_law', row: 13, name: 'SCALING LAW', desc: 'いずれかのシンギュラリティミッションで深度100に到達する', reward: {},
+    rewardText: `持っているトークン1つごとに、ボール威力 ×${SCALING_LAW_MULT}・獲得データ量 ×${SCALING_LAW_MULT}`,
+    check: (s) => bestMax(s) >= 100, progress: (s) => [Math.min(100, bestMax(s)), 100],
+  },
+  // 15行目: 条件が難しい（そろえるとインベントリ +10個）
+  {
+    id: 'recursion', row: 14, name: 'MASTER KEY', desc: '1回のプレステージでキーを100T個もらう', reward: {},
+    rewardText: 'シンギュラリティの自動化（条件を満たしたらすぐシンギュラリティする）',
+    check: (s) => s.stats.bestKeyGain >= MASTER_KEY_KEYS, progress: (s) => [Math.min(MASTER_KEY_KEYS, s.stats.bestKeyGain), MASTER_KEY_KEYS],
+  },
+  smAch('superintelligence', 14, 'SUPERINTELLIGENCE', 'entropy', 160, 'ボール威力の指数 +0.1', { powerExpAdd: 0.1 }),
+  {
+    id: 'cicd', row: 14, name: 'CONTAINMENT BREACH', desc: 'QUARANTINE 中に、1つのステージで過剰複製を2K個出す', reward: {},
+    rewardText: 'アップデートの自動化: 5秒以内にアップデートが終わるアドオンを、自動ですぐに + にする',
+    check: (s) => s.stats.quarantineOverflow >= CONTAINMENT_OVERFLOW,
+    progress: (s) => [Math.min(CONTAINMENT_OVERFLOW, s.stats.quarantineOverflow), CONTAINMENT_OVERFLOW],
+  },
+  {
+    id: 'root_access', row: 14, name: 'MANUAL OVERRIDE', desc: 'シンギュラリティミッション中に、通常ミッションのすべてのレベルを自力でクリアする（プレステージするとやり直し）', reward: {},
+    rewardText: 'シンギュラリティのとき、プレステージスキルがリセットされない',
+    check: (s) => !!s.sing.mission && s.stats.smRunClears >= ALL_MISSION_LEVELS,
+    progress: (s) => [s.sing.mission ? Math.min(ALL_MISSION_LEVELS, s.stats.smRunClears) : 0, ALL_MISSION_LEVELS],
+  },
+  {
+    id: 'warp_drive', row: 14, name: 'QUINCENTENNIAL', desc: '深度500をクリアする', reward: {},
+    rewardText: 'シンギュラリティミッションをしていないとき、ステージをクリアすると深度が10進む（ボスの深度で止まる）',
+    check: (s) => s.maxDepth >= 501,
+  },
+  // 16行目: 最終局面（そろえるとアポカリプス）
+  smAch('absolute_zero', 15, 'ABSOLUTE ZERO', 'entropy', 300, 'ボール威力 ×1,000'),
+  smAch('solitude', 15, 'SOLITUDE', 'quarantine', 300, '衝突ごとの威力上昇 ×1,000'),
+  smAch('gridlock', 15, 'GRIDLOCK', 'deadlock', 300, '獲得データ量 ×1,000'),
+  smAch('maelstrom', 15, 'MAELSTROM', 'honeypot', 300, '逆探知されるまでの時間 ×2'),
+  {
+    id: 'the_end', row: 15, name: 'THE END', desc: 'ほかのすべての実績を集める', reward: {}, rewardText: 'ボール威力 ×1,000,000',
+    check: (s) => ACHIEVEMENTS.every((a) => a.id === 'the_end' || s.achievements.includes(a.id)),
+    progress: (s) => [ACHIEVEMENTS.filter((a) => a.id !== 'the_end' && s.achievements.includes(a.id)).length, ACHIEVEMENTS.length - 1],
   },
 ];
 
@@ -253,6 +417,13 @@ export const ROWS: RowDef[] = [
   { row: 6, rewardText: 'アドオンの装備スロット +1（5つ目）' },
   { row: 7, rewardText: 'プレステージを解放' },
   { row: 8, rewardText: 'プレステージミッションを解放' },
+  { row: 9, rewardText: 'アドオンのインベントリ +10個' },
+  { row: 10, rewardText: 'シンギュラリティを解放' },
+  { row: 11, rewardText: 'シンギュラリティミッションを解放' },
+  { row: 12, rewardText: 'アップデートを同時に2つ進められる' },
+  { row: 13, rewardText: 'シンギュラリティミッションの効果 ×2' },
+  { row: 14, rewardText: 'アドオンのインベントリ +10個' },
+  { row: 15, rewardText: 'アポカリプスを解放' },
 ];
 
 export function rowDone(s: SaveData, row: number): boolean {

@@ -5,15 +5,23 @@
 import { Application } from 'pixi.js';
 import './style.css';
 import { ACHIEVEMENTS, checkAchievements, ROWS, rowDone } from './achievements';
-import { ADDON_BY_ID, INVENTORY_CAP, itemName, MAX_SLOTS, RARITIES, RARITY_COLOR, ZERO_DAY, type AddonItem } from './addons';
+import { ADDON_BY_ID, INVENTORY_CAP, itemName, MAX_SLOTS, RARITIES, RARITY_COLOR, type AddonItem } from './addons';
 import { Sfx } from './audio';
-import { addItem, autoMerge, currentStats, newItem, noteItem, rollDrop } from './inventory';
+import { addItem, autoMerge, currentStats, grantZeroDay, newItem, noteItem, rollDrop, tickEquipped } from './inventory';
 import { MISSION_BY_ID, missionStage, recordClear, canChallenge, type MissionId } from './missions';
+import type { PMissionId } from './prestige';
 import { pfx } from './pfx';
 import {
-  abortPMission, buyNode, checkPMissionClear, doPrestige, pmCleared, startPMission, syncPrestige,
+  abortPMission, autoBuyNodes, buyNode, checkPMissionClear, doPrestige, keyGain, pmCleared, shouldAutoPrestige, startPMission, syncPrestige,
+  type ResetResult,
 } from './prestige';
-import { showToast } from './toast';
+import {
+  ACH, assignPrompt, autoTokens, BACKLOG_SECONDS, backlogClear, buildNormalAutomaton, buildPMissionAutomaton, canSingularity,
+  doSingularity, endSMission, hasAch, loadPreset, pressToken, recordSMission, resetAutomaton, resetPrompts, ROW_APOCALYPSE,
+  ROW_SINGULARITY, ROW_SMISSION, runCiCd, savePreset, startSMission, tickUpdates,
+} from './singularity';
+import { showApocalypse } from './apocalypse';
+import { ACHIEVEMENT_KINDS, setToastFilter, showToast } from './toast';
 import {
   BALL_CAP, CLEAR_DELAY, FAIL_DELAY, FIELD_H, FIELD_W, SIM_HZ,
 } from './config';
@@ -21,7 +29,7 @@ import { formatBytes } from './format';
 import { FieldRenderer } from './render';
 import { clearSave, loadSave, newSave, writeSave } from './save';
 import { StageSim } from './sim';
-import { costAt, isMaxed, quote, UPGRADE_BY_ID, UPGRADES } from './upgrades';
+import { costAt, isLocked, isMaxed, quote, UPGRADE_BY_ID, UPGRADES } from './upgrades';
 import { Ui } from './ui';
 import { cssColor, zoneColor } from './zone';
 
@@ -29,9 +37,15 @@ const save = loadSave();
 // 途中でページを閉じたミッションは取りやめにする
 save.missions.active = null;
 syncPrestige(save);
+// BACKGROUND TASK: ゲームを閉じている間もアップデートが進む
+if (hasAch(save, ACH.backgroundTask) && save.sing.lastSeen > 0) {
+  const away = Math.max(0, (Date.now() - save.sing.lastSeen) / 1000);
+  if (away > 1) tickUpdates(save, away);
+}
 const sfx = new Sfx();
 sfx.setVolume(save.settings.volume);
-
+// オプション「実績以外の通知」がオフなら、実績の通知だけ出す
+setToastFilter((kind) => save.settings.otherToasts || ACHIEVEMENT_KINDS.has(kind));
 
 const app = new Application();
 await app.init({
@@ -69,6 +83,8 @@ let started = false;
 let endTimer = 0;
 let slowmo = 0;
 let acc = 0;
+/** クリアしたあとに進む深度（QUINCENTENNIAL で10進む） */
+let nextDepth = 0;
 
 /** インベントリの容量（実績4行目の報酬で +10） */
 const INVENTORY_BONUS = 10;
@@ -77,13 +93,16 @@ function startStage(): void {
   const m = save.missions.active;
   // NARROW BAND の間は、ボールの上限が下がる
   const ballCap = Math.min(BALL_CAP, pfx.ballCap);
-  sim = new StageSim(save.depth, currentStats(save), ballCap, Date.now(), m ? missionStage(m.id, m.diff) : null);
+  // プレステージミッションの弱体化のうち、ステージにかかるもの（通常ミッションのステージには、かからない）
+  const extra = { gimmick: pfx.stageGimmick, hpDepthAdd: pfx.hpDepthAdd, smHpDepth: pfx.smHpDepth, quarantine: pfx.quarantine, ballVanish: pfx.ballVanish, tracePerHit: pfx.tracePerHit };
+  sim = new StageSim(save.depth, currentStats(save), ballCap, Date.now(), m ? missionStage(m.id, m.diff) : null, extra);
   renderer.reset(sim);
   const accent = zoneColor(save.depth);
   renderer.setAccent(accent);
   document.documentElement.style.setProperty('--accent', cssColor(accent));
   endTimer = 0;
   acc = 0;
+  nextDepth = 0;
 }
 
 const ui = new Ui(save, {
@@ -133,10 +152,7 @@ const ui = new Ui(save, {
     ui.refreshAll();
   },
   prestige() {
-    const gain = doPrestige(save);
-    if (gain === 0) return;
-    showToast({ kind: 'PRESTIGE', title: `+${gain} キー`, body: `${save.prestige.count}回目のプレステージ。深度1から侵入をやり直します`, sticky: true, color: '#c58bff' });
-    afterReset();
+    runPrestige(false);
   },
   buyNode(id) {
     const err = buyNode(save, id);
@@ -148,7 +164,9 @@ const ui = new Ui(save, {
     return null;
   },
   startPMission(id) {
-    if (!startPMission(save, id)) return;
+    const result = startPMission(save, id);
+    if (!result) return;
+    showReplay(result);
     afterReset();
   },
   abortPMission() {
@@ -159,8 +177,66 @@ const ui = new Ui(save, {
     writeSave(save);
   },
   prestigeChanged() {
-    // 圧縮機能や自動購入の切り替え。威力はすぐ、ボールの数は次のステージから
+    // 圧縮機能や自動購入の切り替え。圧縮は威力もボールの数も次のステージから（StageSim が始めたときの段階を保つ）
     sim.stats = currentStats(save);
+    ui.refreshAll();
+    writeSave(save);
+  },
+  singularity() {
+    runSingularity();
+  },
+  pressToken(i) {
+    if (!pressToken(save, i)) return;
+    sfx.buy();
+    ui.refreshAll();
+    writeSave(save);
+  },
+  assignPrompt(id) {
+    const err = assignPrompt(save, id);
+    if (err) return err;
+    sfx.buy();
+    sim.stats = currentStats(save);
+    ui.refreshAll();
+    writeSave(save);
+    return null;
+  },
+  resetPrompts() {
+    showReplay(resetPrompts(save));
+    afterReset();
+  },
+  savePreset(i) {
+    savePreset(save, i);
+    ui.refreshAll();
+    writeSave(save);
+  },
+  loadPreset(i) {
+    const r = loadPreset(save, i);
+    if (!r) return;
+    showReplay(r.result);
+    afterReset();
+  },
+  buildAutomaton(kind, id) {
+    const err = kind === 'normal' ? buildNormalAutomaton(save, id as MissionId) : buildPMissionAutomaton(save, id as PMissionId);
+    if (err) return err;
+    sfx.buy();
+    ui.refreshAll();
+    writeSave(save);
+    return null;
+  },
+  resetAutomaton() {
+    showReplay(resetAutomaton(save));
+    afterReset();
+  },
+  startSMission(id) {
+    const result = startSMission(save, id);
+    if (!result) return;
+    showReplay(result);
+    afterReset();
+  },
+  endSMission() {
+    endSMission(save);
+    sim.stats = currentStats(save);
+    startStage();
     ui.refreshAll();
     writeSave(save);
   },
@@ -183,7 +259,19 @@ document.getElementById('startBtn')!.addEventListener('click', async () => {
   await sfx.unlock();
 });
 
+/** Typosquatting+ で手に入るキーの端数 */
+let keyFrac = 0;
+
 function handleStep(ev: ReturnType<StageSim['step']>): void {
+  if (ev.hits > 0 && sim.stats.hitKeyPct > 0) {
+    keyFrac += ev.hits * sim.stats.hitKeyPct * keyGain(save);
+    if (keyFrac >= 1) {
+      const k = Math.floor(keyFrac);
+      keyFrac -= k;
+      save.prestige.keys += k;
+      save.prestige.keysTotal += k;
+    }
+  }
   if (ev.hits > 0) {
     const idx = Math.min(sim.cur, sim.layers.length - 1);
     const layer = ev.broken.length > 0 ? sim.layers[ev.broken[0].index] : sim.layers[idx];
@@ -199,6 +287,8 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
   save.stats.doubleCrits += ev.doubleCrits;
   if (sim.balls.length > save.stats.maxBalls) save.stats.maxBalls = sim.balls.length;
   if (sim.overflow > save.stats.maxOverflow) save.stats.maxOverflow = sim.overflow;
+  // CONTAINMENT BREACH: QUARANTINE 中の過剰複製（通常ミッションのステージも含む）
+  if (save.sing.mission === 'quarantine' && sim.overflow > save.stats.quarantineOverflow) save.stats.quarantineOverflow = sim.overflow;
   for (const b of ev.broken) {
     save.stats.layersBroken++;
     save.prestige.runLayers++;
@@ -212,12 +302,20 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     renderer.onClear(formatBytes(ev.bonus));
     sfx.clear();
     sfx.alarm(0);
-    endTimer = CLEAR_DELAY;
+    endTimer = CLEAR_DELAY * sim.stats.clearFxMult;
     writeSave(save);
   } else if (ev.cleared) {
     save.stats.clears++;
-    if (save.depth >= save.maxDepth) save.maxDepth = save.depth + 1;
+    // QUINCENTENNIAL: シンギュラリティミッションをしていないとき、深度が10進む（ボスの深度は飛ばさない）
+    nextDepth = save.depth + 1;
+    if (hasAch(save, ACH.warpDrive) && !save.sing.mission) {
+      const boss = Math.ceil((save.depth + 1) / 20) * 20;
+      nextDepth = Math.min(save.depth + 10, boss);
+    }
+    if (nextDepth > save.maxDepth) save.maxDepth = nextDepth;
     save.prestige.bestDepth = Math.max(save.prestige.bestDepth, save.maxDepth);
+    // シンギュラリティミッションの記録（10深度ごとにコンピュート）
+    if (recordSMission(save)) ui.refreshAll();
     // 深度100をクリアしたら、挑戦中のプレステージミッションが終わる
     const pm = checkPMissionClear(save);
     if (pm) {
@@ -233,7 +331,7 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     renderer.onClear(formatBytes(ev.bonus));
     sfx.clear();
     sfx.alarm(0);
-    endTimer = CLEAR_DELAY;
+    endTimer = CLEAR_DELAY * sim.stats.clearFxMult;
     writeSave(save);
   }
   if (ev.failed) {
@@ -252,19 +350,15 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
 function onMissionClear(id: MissionId, diff: number): void {
   const def = MISSION_BY_ID[id];
   const reward = recordClear(save, id, diff);
+  // LOADOUT・MANUAL OVERRIDE の条件（自力で初めてクリアしたレベルだけ数える）
+  if (reward && save.sing.mission) {
+    save.stats.smMissionClears++;
+    save.stats.smRunClears++;
+  }
   let body = reward ? `報酬: ${reward.text}` : 'クリア済みのレベルのため、報酬はありません';
   if (reward?.addon) {
-    const st = save.addons;
-    const owned = st.items.some((i) => i.id === reward.addon && i.rarity === ZERO_DAY);
-    if (owned) {
-      body = `${ADDON_BY_ID[reward.addon].name}（ZERO-DAY）はすでに持っているため、もらえませんでした`;
-    } else {
-      const item = newItem(st, reward.addon, ZERO_DAY, Math.random);
-      // 報酬はインベントリが満杯でも必ず受け取れるようにする
-      st.items.push(item);
-      noteItem(save, item);
-      runAutoMerge();
-    }
+    if (grantZeroDay(save, reward.addon, Math.random)) runAutoMerge();
+    else body = `${ADDON_BY_ID[reward.addon].name}（ZERO-DAY）はすでに持っているため、もらえませんでした`;
   }
   showToast({ kind: 'MISSION CLEAR', title: `${def.name} レベル${diff}`, body, sticky: !!reward, color: '#9fffd8', icon: def.icon });
   sim.stats = currentStats(save);
@@ -288,6 +382,43 @@ function onDrop(item: AddonItem): void {
   ui.refreshAll();
 }
 
+/** シンギュラリティする */
+function runSingularity(): void {
+  const result = doSingularity(save);
+  if (!result) return;
+  showToast({
+    kind: 'SINGULARITY', title: `${save.sing.count}回目のシンギュラリティ`,
+    body: 'キー・プレステージスキル・プレステージミッションもリセットして、深度1から侵入をやり直します'
+      + (result.warmKeys ? `<br>WARM START: +${result.warmKeys} キー` : ''),
+    sticky: true, color: '#7dffef',
+  });
+  showReplay(result);
+  afterReset();
+}
+
+/** プレステージする（auto: プレステージの自動化によるもの） */
+function runPrestige(auto: boolean): void {
+  const result = doPrestige(save);
+  if (!result) return;
+  showToast({
+    kind: auto ? 'AUTO PRESTIGE' : 'PRESTIGE', title: `+${result.keys} キー`,
+    body: `${save.prestige.count}回目のプレステージ。深度1から侵入をやり直します`, sticky: !auto, color: '#c58bff',
+  });
+  showReplay(result);
+  afterReset();
+}
+
+/** DEJA VU の報酬で、もう一度クリアしたことになった通常ミッションを知らせる */
+function showReplay(result: ResetResult): void {
+  if (result.replayedLevels === 0) return;
+  const got = result.zeroDays.map((i) => `${itemName(i)}（ZERO-DAY）`).join('、');
+  showToast({
+    kind: 'MISSION REPLAY', title: `通常ミッション ${result.replayedLevels} レベル分をクリア済みに`,
+    body: got ? `報酬: ${got}` : undefined, color: '#9fffd8',
+  });
+  runAutoMerge();
+}
+
 /** プレステージとプレステージミッションの開始のあと、深度1から始め直す */
 function afterReset(): void {
   sfx.alarm(0);
@@ -303,7 +434,7 @@ function autoBuy(): void {
   for (let k = 0; k < 200; k++) {
     let best: { id: (typeof UPGRADES)[number]['id']; cost: number } | null = null;
     for (const def of UPGRADES) {
-      if (isMaxed(def, save.levels[def.id])) continue;
+      if (isMaxed(def, save.levels[def.id]) || isLocked(def)) continue;
       const cost = costAt(def, save.levels[def.id]);
       if (!best || cost < best.cost) best = { id: def.id, cost };
     }
@@ -313,6 +444,54 @@ function autoBuy(): void {
     bought = true;
   }
   if (bought) sim.stats = currentStats(save);
+}
+
+/** シンギュラリティまわりの、時間で進むものと自動化（0.2秒ごと） */
+function singTick(dt: number): void {
+  const sg = save.sing;
+  if (sg.sincePrestige >= 0) sg.sincePrestige += dt;
+  let changed = false;
+  // SKILL SCRIPT
+  if (autoBuyNodes(save) > 0) changed = true;
+  // AUTO TOKENIZE
+  if (autoTokens(save) > 0) changed = true;
+  // アップデート
+  for (const item of tickUpdates(save, dt)) {
+    showToast({
+      kind: 'UPDATE COMPLETE', title: `${itemName(item)} <span style="color:${RARITY_COLOR[item.rarity]}">[${RARITIES[item.rarity]}]</span>`,
+      body: 'アップデートが終わりました。アドオンのタブのアップデート枠から受け取れます', color: RARITY_COLOR[item.rarity], icon: ADDON_BY_ID[item.id].icon,
+    });
+    changed = true;
+  }
+  // CONTAINMENT BREACH の報酬: アップデートの自動化
+  const made = runCiCd(save);
+  if (made.length > 0) {
+    for (const m of made) noteItem(save, m);
+    showToast({ kind: 'AUTO UPDATE', title: `${made.length} 個のアドオンを + にしました`, color: '#7dffef' });
+    changed = true;
+  }
+  // BACKLOG
+  if (hasAch(save, ACH.backlog)) {
+    sg.backlog += dt;
+    if (sg.backlog >= BACKLOG_SECONDS) {
+      sg.backlog -= BACKLOG_SECONDS;
+      const got = backlogClear(save);
+      if (got) {
+        showToast({
+          kind: 'BACKLOG', title: `${MISSION_BY_ID[got.id].name} レベル${got.diff} をクリアした状態にしました`,
+          body: got.item ? `報酬: ${itemName(got.item)}（ZERO-DAY）` : undefined, color: '#9fffd8',
+        });
+        runAutoMerge();
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    sim.stats = currentStats(save);
+    ui.refreshAll();
+  }
+  // MASTER KEY: シンギュラリティの自動化
+  if (hasAch(save, ACH.recursion) && sg.autoSing && canSingularity(save)) runSingularity();
 }
 
 /** 自動合成（実績5行目で解放）。合成できたら通知する */
@@ -353,21 +532,29 @@ function updateAchievements(): void {
     if (r.row >= 2) {
       applyRowRewards();
       if (r.row === 4) runAutoMerge();
-      showToast({ kind: 'ROW COMPLETE', title: r.rewardText, body: `実績の${r.row + 1}行目をそろえました`, sticky: true, color: '#9fffd8' });
+      const where = r.row === ROW_SINGULARITY ? '<br>「シンギュラリティ」タブが使えるようになりました'
+        : r.row === ROW_SMISSION ? '<br>ミッションのタブの「シンギュラリティミッション」から挑戦できます' : '';
+      showToast({ kind: 'ROW COMPLETE', title: r.rewardText, body: `実績の${r.row + 1}行目をそろえました${where}`, sticky: true, color: '#9fffd8' });
+      if (r.row === ROW_APOCALYPSE && !save.sing.apocalypse) {
+        save.sing.apocalypse = true;
+        showApocalypse();
+      }
     }
   }
+  // 実績の効果（SALVAGE MODE など）を反映する
+  syncPrestige(save);
   sfx.buy();
   sim.stats = currentStats(save);
   ui.refreshAll();
   writeSave(save);
 }
 
-/** 3行目・4行目の報酬（スロットとインベントリ）を反映する。何度呼んでもよい */
+/** 行をそろえた報酬（スロットとインベントリ）を反映する。何度呼んでもよい */
 function applyRowRewards(): void {
   const st = save.addons;
   if (rowDone(save, 2) && st.equipped.length < Math.min(MAX_SLOTS, 4)) st.equipped.push(null);
-  // 4行目と6行目でそれぞれ +10
-  const bonus = [3, 5].filter((r) => rowDone(save, r)).length * INVENTORY_BONUS;
+  // 4行目・6行目・10行目・15行目でそれぞれ +10
+  const bonus = [3, 5, 9, 14].filter((r) => rowDone(save, r)).length * INVENTORY_BONUS;
   st.capacity = Math.max(st.capacity, INVENTORY_CAP + bonus);
   if (rowDone(save, 6) && st.equipped.length < MAX_SLOTS) st.equipped.push(null);
   if (rowDone(save, 7)) save.prestigeUnlocked = true;
@@ -421,11 +608,14 @@ app.ticker.add((ticker) => {
           save.missions.active = null;
           ui.refreshAll();
         } else {
-          if (sim.state === 'cleared' && save.settings.autoAdvance) save.depth++;
+          if (sim.state === 'cleared' && save.settings.autoAdvance) save.depth = Math.max(save.depth + 1, nextDepth);
           // 攻略に失敗したら1つ前の深度に戻される
           if (sim.state === 'failed') save.depth = Math.max(1, save.depth - 1);
         }
-        startStage();
+        // プレステージの自動化（ZERO TRUST の報酬）: 決めた深度に着いていたら、次のステージの代わりにプレステージ
+        // （runPrestige が深度1のステージを始め直す）
+        if (!save.missions.active && shouldAutoPrestige(save)) runPrestige(true);
+        else startStage();
       }
     }
     sfx.alarm(sim.state === 'running' && sim.trace > 0.75 ? (sim.trace - 0.75) / 0.25 : 0);
@@ -442,8 +632,22 @@ app.ticker.add((ticker) => {
   }
   uiTimer += dt;
   if (uiTimer > 0.2) {
+    const elapsed = uiTimer;
     uiTimer = 0;
-    if (started) autoBuy();
+    if (started) {
+      autoBuy();
+      singTick(elapsed);
+      // Blueprint の効果時間（装備している間だけ減る）と DataMiner+ の上昇
+      if (save.addons.unlocked) {
+        for (const it of tickEquipped(save.addons, elapsed)) {
+          showToast({
+            kind: 'BLUEPRINT', title: `${itemName(it)} の効果が切れました`, body: '左隣のアドオンの効果のコピーが止まりました（次のステージから）',
+            color: RARITY_COLOR[it.rarity], icon: ADDON_BY_ID[it.id].icon,
+          });
+          ui.refreshAll();
+        }
+      }
+    }
     ui.refresh();
   }
   saveTimer += dt;

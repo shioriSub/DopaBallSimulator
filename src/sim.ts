@@ -7,19 +7,37 @@
  * - 逆探知ゲージが満タンになると失敗
  */
 import {
-  BALL_R, BASE_TRACE_SECONDS, BOUNCE_HEIGHT, BOUNCE_PERIOD, FIELD_W,
+  BALL_R, BASE_TRACE_SECONDS, BOUNCE_HEIGHT, BOUNCE_PERIOD, COMPRESS_HIT_GAIN, COMPRESS_POWER, FIELD_W,
   LAYER_GAP, LAYER_TOP,
 } from './config';
 import { makeRng } from './rng';
-import { clearBonus, isBoss, layerCount, layerData, layerHp, traceSeconds } from './stage';
-import type { MissionStage } from './missions';
-import type { Stats } from './upgrades';
+import { clearBonus, isBoss, layerCount, layerData, layerHp, QUARANTINE_LAYERS, quarantineLayerCount, traceSeconds } from './stage';
+import type { Gimmick, MissionStage } from './missions';
+import { applyPowerExp, type Stats } from './upgrades';
+
+/** 通常のステージにかかる変更（プレステージミッションの弱体化） */
+export interface StageExtra {
+  /** ボールが消える・層が回復する・衝突ごとの威力上昇の固定（DEJA VU） */
+  gimmick?: Gimmick | null;
+  /** 耐久値を、この深度だけ深いものにする（ZERO TRUST。データは元の深度のまま） */
+  hpDepthAdd?: number;
+  /** 耐久値を、この深度だけ深いものにする（シンギュラリティミッション。通常ミッションのステージにもかかる） */
+  smHpDepth?: number;
+  /** 層が3枚（ボスは6枚）になる（QUARANTINE。通常ミッションのステージも3枚。耐久値は smHpDepth で上げる） */
+  quarantine?: boolean;
+  /** ボールがファイアウォールに当たると消える（STARVATION） */
+  ballVanish?: boolean;
+  /** 衝突1回ごとに逆探知ゲージが進む量（HONEYPOT。逆探知の倍率をかける） */
+  tracePerHit?: number;
+}
 
 export interface Ball {
   x: number;
   y: number;
   vx: number;
   vy: number;
+  /** STARVATION で、このステップに当たって消える */
+  vanish?: boolean;
 }
 
 export interface Layer {
@@ -73,52 +91,102 @@ export class StageSim {
   /** このステージで手に入れたデータ（失敗時のボーナス計算に使う） */
   stageData = 0;
   state: StageState = 'running';
-  stats: Stats;
+  /** ステージを始めたときの圧縮の段階（途中で変えても、ボールの数と同じく威力も次のステージから） */
+  readonly compress: number;
+  private st!: Stats;
+  get stats(): Stats {
+    return this.st;
+  }
+  set stats(stats: Stats) {
+    const d = this.compress - stats.compress;
+    this.st = d === 0 ? stats : {
+      ...stats,
+      compress: this.compress,
+      finalPowerMult: stats.finalPowerMult * COMPRESS_POWER ** d,
+      hitGain: stats.hitGain * COMPRESS_HIT_GAIN ** d,
+      hitGainAtCap: stats.hitGainAtCap * COMPRESS_HIT_GAIN ** d,
+    };
+  }
   /** ミッションのステージなら、その設定 */
   readonly mission: MissionStage | null;
   /** 耐久値とデータの基準にする深度（ミッションでは depth と違う） */
   readonly hpDepth: number;
+  /** かかっているギミック（ミッションのもの、なければプレステージミッションのもの） */
+  readonly gimmick: Gimmick | null;
   /** ボールが消えるギミックの端数 */
   private lossAcc = 0;
   /** 今の層を攻撃し始めてからの秒数（PrivilegeEscalation） */
   layerTime = 0;
   /** Persistence の復活をもう使ったか */
   revived = false;
+  /** 層1枚を壊したときのデータの倍率（QUARANTINE で層が少ないぶん増やす） */
+  private layerDataMult = 1;
+  /** ボールが当たると消える（STARVATION） */
+  private readonly ballVanish: boolean;
+  /** 衝突1回ごとに逆探知ゲージが進む量（HONEYPOT） */
+  private readonly tracePerHit: number;
+  /** 最後にボールが当たった位置（ボールが全て消えたあとの増殖の位置に使う） */
+  private lastHitX = FIELD_W / 2;
 
   private readonly cap: number;
   private readonly rand: () => number;
 
-  constructor(depth: number, stats: Stats, cap: number, seed = Date.now(), mission: MissionStage | null = null) {
+  constructor(
+    depth: number, stats: Stats, cap: number, seed = Date.now(), mission: MissionStage | null = null,
+    /** 通常のステージだけにかかる変更（ミッションのステージでは無視する） */
+    extra: StageExtra | null = null,
+  ) {
     this.depth = depth;
     this.mission = mission;
     this.hpDepth = mission ? mission.hpDepth : depth;
+    const ex = mission ? null : extra;
+    this.gimmick = mission ? mission.gimmick : ex?.gimmick ?? null;
+    // ZERO TRUST（通常のステージだけ）と、シンギュラリティミッション（ミッションのステージにもかかる）
+    const hpDepth = this.hpDepth + (ex?.hpDepthAdd ?? 0) + (extra?.smHpDepth ?? 0);
     this.boss = !mission && isBoss(depth);
+    this.compress = stats.compress;
     this.stats = stats;
     // BANDWIDTH CAP: ミッションでボールの上限が下がる
     this.cap = mission?.gimmick.ballCap ? Math.min(cap, mission.gimmick.ballCap) : cap;
     this.rand = makeRng(seed);
 
-    const n = mission ? mission.layers : layerCount(depth);
+    this.ballVanish = !!ex?.ballVanish;
+    this.tracePerHit = ex?.tracePerHit ?? 0;
+    // QUARANTINE: 層が少なくなる（通常ミッションのステージも3枚。耐久値は smHpDepth で深くする）。
+    // 層1枚のデータは、本来の枚数分を割り振る
+    const q = !!extra?.quarantine;
+    const full = mission ? mission.layers : layerCount(depth);
+    const n = q ? Math.min(full, mission ? QUARANTINE_LAYERS : quarantineLayerCount(depth)) : full;
+    if (q) this.layerDataMult = full / n;
     for (let i = 0; i < n; i++) {
-      const hp = layerHp(this.hpDepth, i, mission?.gimmick.layerStepMult ?? 1);
+      const hp = layerHp(hpDepth, i, mission?.gimmick.layerStepMult ?? 1);
       this.layers.push({ y: LAYER_TOP + i * LAYER_GAP, hp, max: hp });
     }
     // ボールは上側に配置してスタート
     const start = Math.min(stats.startBalls, this.cap);
+    // Overclock+: 最初の層の少し上から、落ちてきた勢いのまま始まる
+    const fallSpeed = (4 * BOUNCE_HEIGHT / BOUNCE_PERIOD) * stats.speed;
     for (let i = 0; i < start; i++) {
-      this.balls.push({
-        x: FIELD_W * (0.15 + 0.7 * this.rand()),
-        y: 60 + this.rand() * 120,
-        vx: (this.rand() - 0.5) * 200,
-        vy: 0,
-      });
+      this.balls.push(stats.fastStart
+        ? {
+          x: FIELD_W * (0.15 + 0.7 * this.rand()),
+          y: LAYER_TOP - BALL_R - 20 - this.rand() * 50,
+          vx: (this.rand() - 0.5) * 200,
+          vy: fallSpeed * (0.8 + 0.2 * this.rand()),
+        }
+        : {
+          x: FIELD_W * (0.15 + 0.7 * this.rand()),
+          y: 60 + this.rand() * 120,
+          vx: (this.rand() - 0.5) * 200,
+          vy: 0,
+        });
     }
     this.shared = this.hitGain * stats.startSharedHits;
   }
 
   /** 衝突ごとの威力上昇（ミッションで固定されることがある） */
   get hitGain(): number {
-    return this.mission?.gimmick.fixedHitGain ?? (this.atCap ? this.stats.hitGainAtCap : this.stats.hitGain);
+    return this.gimmick?.fixedHitGain ?? (this.atCap ? this.stats.hitGainAtCap : this.stats.hitGain);
   }
 
   /** ボールが上限に達しているか */
@@ -137,6 +205,8 @@ export class StageSim {
     if (this.boss) m += st.bossPowerPct;
     if (this.trace < 0.3) m += st.lowTracePowerPct;
     if (this.trace > 0.75) m += st.highTracePowerPct;
+    // Persistence+: ゲージが戻ったあとは威力が上がる
+    if (this.revived) m += st.revivePowerPct;
     if (st.capPowerPct && this.atCap) m += st.capPowerPct;
     // SQLInjection: 壊した層の数だけ、PrivilegeEscalation: 同じ層にいる秒数だけ上がる
     m += st.timePowerPct * this.layerTime;
@@ -145,9 +215,10 @@ export class StageSim {
     return m;
   }
 
-  /** 今の1回あたりの威力（基本の威力 + 共有の上昇分）× 倍率 × 過剰複製の倍率 */
+  /** 今の1回あたりの威力（基本の威力 + 共有の上昇分）× 倍率 × 過剰複製の倍率（LOCKDOWN レベル5 ならさらに指数） */
   get hitPower(): number {
-    return (this.stats.power + this.shared) * this.powerMult * this.overflowMult * this.stats.finalPowerMult;
+    const p = applyPowerExp((this.stats.power + this.shared) * this.powerMult * this.overflowMult * this.stats.finalPowerMult, this.stats.powerExp);
+    return applyPowerExp(p, this.stats.damageExp);
   }
 
   /** データの倍率（ゲージ50%未満の間は上乗せがある） */
@@ -183,10 +254,9 @@ export class StageSim {
     const layer = this.layers[this.cur];
     const st = this.stats;
     // 威力の倍率は1ステップの間は変わらないので、先にまとめておく
-    const mult = this.overflowMult * this.powerMult * st.finalPowerMult * (this.cur < 3 ? st.topLayersMult : 1)
-      * (this.cur >= this.layers.length - 3 ? st.bottomLayersMult : 1);
-    // Rowhammer: 層の最大耐久値の割合のダメージ（倍率はかからない）
-    const pctDmg = layer ? layer.max * st.pctHpDmg : 0;
+    // ボール威力の倍率（指数をかける前）と、層によるダメージの倍率（指数のあとにかける）
+    const mult = this.overflowMult * this.powerMult * st.finalPowerMult;
+    const layerMult = (this.cur < 3 ? st.topLayersMult : 1) * (this.cur >= this.layers.length - 3 ? st.bottomLayersMult : 1);
     const rand = this.rand;
     // Typosquatting の決まった量は、獲得データ量の倍率をかけない
     const hitData = (st.hitDataPct > 0 ? layerData(this.hpDepth) * st.hitDataPct * this.dataMult : 0) + st.hitDataFlat;
@@ -195,6 +265,7 @@ export class StageSim {
     // TIME BOMB レベル3: 過剰複製のボールも当たったものとして、威力の上昇に過剰複製の倍率をかける
     const hitGain = this.hitGain * (st.overflowHitGain ? this.overflowMult : 1);
     const nonCritMult = 1 - (this.mission?.gimmick.nonCritCut ?? 0);
+    let vanished = false;
 
     for (const b of this.balls) {
       b.vy += g * dt;
@@ -208,32 +279,42 @@ export class StageSim {
         b.y = layer.y - BALL_R;
         b.vy = -v * (0.9 + 0.2 * rand());
         b.vx = clamp(b.vx + (rand() - 0.5) * 70 * s, -maxVx, maxVx);
-        let dmg = (st.power + this.shared) * mult;
-        const crit = st.critChance + (layer.hp * 2 < layer.max ? st.halfHpCrit : 0);
+        let dmg = applyPowerExp((st.power + this.shared) * mult, st.powerExp) * layerMult;
+        const halfHp = layer.hp * 2 < layer.max;
+        const crit = st.critChance + (halfHp ? st.halfHpCrit : 0);
+        const dCrit = st.doubleCrit + (halfHp ? st.halfHpDoubleCrit : 0);
         if (crit > 0 && rand() < crit) {
           dmg *= st.critMult;
           // ダブルクリティカル: クリティカル率とは別の確率で、もう一度倍率をかける
-          if (st.doubleCrit > 0 && rand() < st.doubleCrit) {
+          if (dCrit > 0 && rand() < dCrit) {
             dmg *= st.critMult;
             ev.doubleCrits++;
           }
-          dmg += pctDmg;
           this.shared += hitGain * st.critChainHits;
           ev.data += critData;
           ev.crits++;
         } else if (nonCritMult !== 1) {
           // ENCRYPTION: クリティカル以外のダメージが減る
-          dmg = (dmg + pctDmg) * nonCritMult;
-        } else {
-          dmg += pctDmg;
+          dmg *= nonCritMult;
         }
-        layer.hp -= dmg;
+        // ENTROPY: クリティカルや層への倍率をかけたあとの、最終的なダメージに指数をかける
+        layer.hp -= applyPowerExp(dmg, st.damageExp);
         // どのボールが当たっても、全てのボールの威力が上がる
         this.shared += hitGain;
         ev.data += hitData;
         ev.hits++;
         if (ev.hitXs.length < MAX_HIT_SAMPLES) ev.hitXs.push(b.x);
+        this.lastHitX = b.x;
+        // HONEYPOT: 当たるたびに逆探知ゲージが進む
+        if (this.tracePerHit > 0) this.trace += this.tracePerHit * st.traceMult;
+        // STARVATION: 当たったボールは消える（あとでまとめて取り除く）
+        if (this.ballVanish) { b.vanish = true; vanished = true; }
       }
+    }
+    if (vanished) {
+      let k = 0;
+      for (const b of this.balls) if (!b.vanish) this.balls[k++] = b;
+      this.balls.length = k;
     }
 
     if (layer && layer.hp <= 0) {
@@ -241,7 +322,7 @@ export class StageSim {
       const excess = -layer.hp;
       layer.hp = 0;
       // Typosquatting の固定データは倍率をかけない
-      const data = layerData(this.hpDepth) * this.dataMult;
+      const data = layerData(this.hpDepth) * this.layerDataMult * this.dataMult;
       ev.data += data;
       if (st.breakHeal > 0) this.trace = Math.max(0, this.trace - st.breakHeal);
       ev.broken.push({ index: this.cur, y: layer.y, data });
@@ -259,13 +340,13 @@ export class StageSim {
           * (this.atCap ? 1 + st.capClearPct : 1)
           // Exfiltration: もうクリアした深度なら、さらに倍率をかける
           * (!this.mission && this.depth < st.maxDepth ? 1 + st.shallowClearPct : 1);
-        const base = this.mission ? layerData(this.hpDepth) * this.layers.length : clearBonus(this.depth);
+        const base = this.mission ? layerData(this.hpDepth) * this.layers.length * this.layerDataMult : clearBonus(this.depth);
         ev.bonus = base * this.dataMult * bonusMult;
         ev.data += ev.bonus;
       }
     }
 
-    if (this.state === 'running' && this.mission) this.applyGimmick(dt);
+    if (this.state === 'running' && this.gimmick) this.applyGimmick(dt);
 
     if (this.state === 'running') {
       // ミッションは基準の深度がボスの深度でも、逆探知までの時間は通常と同じ
@@ -296,9 +377,9 @@ export class StageSim {
     return ev;
   }
 
-  /** ミッションのギミック（ボールが消える、層が回復する） */
+  /** ギミック（ボールが消える、層が回復する） */
   private applyGimmick(dt: number): void {
-    const g = this.mission!.gimmick;
+    const g = this.gimmick!;
     if (g.ballLossPerSec) {
       this.lossAcc += g.ballLossPerSec * dt;
       while (this.lossAcc >= 1 - 1e-9 && this.balls.length > 0) {
@@ -316,7 +397,8 @@ export class StageSim {
   /** 層を壊したときにボールを増やす。上限を超えた分は威力に変換する */
   private multiply(): void {
     const n = this.balls.length;
-    if (n === 0) return;
+    // STARVATION で全て消えていたら、最後に当たった位置から増やす
+    const fallback = { x: this.lastHitX, y: (this.layers[this.cur]?.y ?? LAYER_TOP) - BALL_R, vx: 0, vy: 0 };
     // 増殖数に加えて、今のボール数の一定割合を追加（端数は確率で1個）
     let count = this.stats.split;
     if (this.stats.replicatorPct > 0) {
@@ -328,7 +410,7 @@ export class StageSim {
         this.overflow += count - k;
         break;
       }
-      const parent = this.balls[Math.floor(this.rand() * n)];
+      const parent = n > 0 ? this.balls[Math.floor(this.rand() * n)] : fallback;
       this.balls.push({
         x: parent.x,
         y: parent.y - 2,

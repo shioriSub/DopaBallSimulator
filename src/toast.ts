@@ -17,6 +17,15 @@ export interface ToastOptions {
 
 const AUTO_HIDE_MS = 4000;
 
+/** 実績の通知（オプションで「実績以外の通知」をオフにしても出す） */
+export const ACHIEVEMENT_KINDS = new Set(['ACHIEVEMENT UNLOCKED', 'ROW COMPLETE']);
+
+/** 出すかどうかを決める（オプションの設定を見る） */
+let allow: (kind: string) => boolean = () => true;
+export function setToastFilter(f: (kind: string) => boolean): void {
+  allow = f;
+}
+
 function box(): HTMLElement {
   let el = document.getElementById('toasts');
   if (!el) {
@@ -28,6 +37,7 @@ function box(): HTMLElement {
 }
 
 export function showToast(o: ToastOptions): void {
+  if (!allow(o.kind)) return;
   const t = document.createElement('div');
   t.className = 'toast' + (o.sticky ? ' sticky' : '');
   if (o.color) t.style.setProperty('--toast', o.color);

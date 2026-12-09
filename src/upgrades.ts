@@ -146,8 +146,13 @@ export function emptyLevels(): Levels {
 
 /** レベル level から1つ上げるのに必要なデータ */
 export function costAt(def: UpgradeDef, level: number): number {
-  // プレステージの強化（先行投資）とプレステージミッション（MANUAL OVERRIDE）で変わる
+  // プレステージの強化（先行投資）で変わる
   return def.baseCost * Math.pow(def.growth, level) * pfx.costMult;
+}
+
+/** プレステージミッション（FIRMWARE LOCK）でレベルを上げられない強化か */
+export function isLocked(def: UpgradeDef): boolean {
+  return pfx.lockedUpgrades.includes(def.id);
 }
 
 export type BuyMode = 1 | 10 | 'max';
@@ -160,8 +165,14 @@ export interface BuyQuote {
 }
 
 /** まとめ買いの見積もり。x1/x10 は全部買えるときだけ購入可、MAX は買えるだけ買う */
+/** レベルの上限（pfx.levelCap があればさらに低い） */
+export function levelCap(def: UpgradeDef): number {
+  return Math.min(def.maxLevel ?? Infinity, pfx.levelCap);
+}
+
 export function quote(def: UpgradeDef, level: number, money: number, mode: BuyMode): BuyQuote {
-  const cap = def.maxLevel ?? Infinity;
+  if (isLocked(def)) return { count: 0, cost: Infinity };
+  const cap = levelCap(def);
   const want = mode === 'max' ? Infinity : mode;
   let total = 0;
   let count = 0;
@@ -180,7 +191,7 @@ export function quote(def: UpgradeDef, level: number, money: number, mode: BuyMo
 }
 
 export function isMaxed(def: UpgradeDef, level: number): boolean {
-  return def.maxLevel !== undefined && level >= def.maxLevel;
+  return level >= levelCap(def);
 }
 
 /** 強化・アドオン・実績の効果をすべて合わせた、ステージで使う能力値 */
@@ -191,6 +202,12 @@ export interface Stats {
   powerMult: number;
   /** 最後に掛け算でかける威力の倍率（プレステージの強化・圧縮機能） */
   finalPowerMult: number;
+  /** 圧縮の段階（0 = オフ。ステージの途中で変えても、そのステージは始めたときの段階のまま） */
+  compress: number;
+  /** ボール威力にかける指数（1 なら変わらない。LOCKDOWN レベル5） */
+  powerExp: number;
+  /** 最終的なダメージ（クリティカルや層への倍率をかけたあと）にかける指数（ENTROPY） */
+  damageExp: number;
   /** 条件付きの威力 +%（ボス戦、ゲージ30%未満、ゲージ75%超） */
   bossPowerPct: number;
   lowTracePowerPct: number;
@@ -214,10 +231,15 @@ export interface Stats {
   capClearPct: number;
   timePowerPct: number;
   dropUpgrade: number;
+  halfHpDoubleCrit: number;
+  revivePowerPct: number;
+  hitKeyPct: number;
+  /** ステージクリアの演出の長さの倍率 */
+  clearFxMult: number;
+  fastStart: boolean;
   startPowerPct: number;
   reviveDrop: number;
   shallowClearPct: number;
-  pctHpDmg: number;
   /** 最後の3枚の層へのダメージ倍率 */
   bottomLayersMult: number;
   hitDataFlat: number;
@@ -260,41 +282,81 @@ export interface StatMults {
   data: number;
   hitGain: number;
   startBalls: number;
-  compress: boolean;
+  /** 圧縮の段階（0 = オフ） */
+  compress: number;
+  /** 初期ボール数・増殖数の倍率 */
+  balls: number;
+  /** 強化「衝突ごとの威力上昇」の値だけにかける倍率 */
+  hitGainBase: number;
+  critMult: number;
+  /** 逆探知ゲージのたまる速さの倍率 */
+  trace: number;
+  startBallsAdd: number;
+  /** 増殖数の倍率（多重攻撃） */
+  split: number;
 }
-const NO_MULTS: StatMults = { power: 1, data: 1, hitGain: 1, startBalls: 1, compress: false };
+const NO_MULTS: StatMults = {
+  power: 1, data: 1, hitGain: 1, startBalls: 1, compress: 0, balls: 1, hitGainBase: 1, critMult: 1, trace: 1, startBallsAdd: 0, split: 1,
+};
 
-/** Daemon: 所持データから、衝突ごとの威力上昇に足す量 */
+/** ボール威力に指数をかける（1 以下の威力は、かえって小さくならないようにそのまま） */
+export function applyPowerExp(power: number, exp: number): number {
+  return exp !== 1 && power > 1 ? Math.pow(power, exp) : power;
+}
+
+/** Daemon: 所持データから、衝突ごとの威力上昇に足す量（4乗根の分 + Daemon+ の所持データに比例する分） */
 export function heldDataHitGain(mods: Mods, heldData: number): number {
-  return mods.heldDataHitGain * Math.pow(Math.max(0, heldData), 0.25);
+  const d = Math.max(0, heldData);
+  return mods.heldDataHitGain * Math.pow(d, 0.25) + mods.heldDataHitGainLin * d;
 }
 
 /**
  * missionLevels: クリアしたミッションのレベルの合計（Payload）
  * heldData: 所持データ（Daemon）
  */
+/** データで買う強化の合計レベル（画面に出す Lv. の合計。最初は 7） */
+export function totalLevel(levels: Levels): number {
+  return Object.values(levels).reduce((a, b) => a + displayLevel(b), 0);
+}
+
+/** CHECKSUM: 合計レベルが決まった数の倍数になっているか（ミッション中でなければ常に true） */
+export function checksumOk(levels: Levels): boolean {
+  return pfx.checksumMod <= 0 || totalLevel(levels) % pfx.checksumMod === 0;
+}
+
 export function buildStats(
   levels: Levels, mods: Mods = emptyMods(), maxDepth = 1, missionLevels = 0, heldData = 0, px: StatMults = NO_MULTS,
 ): Stats {
   const v = (id: UpgradeId) => UPGRADE_BY_ID[id].value(levels[id]);
-  // 圧縮機能: 初期ボール数と増殖数が10分の1（端数は切り上げ、最低1個）
-  const shrink = (n: number) => (px.compress ? Math.max(1, Math.ceil(n * 0.1)) : n);
-  // Daemon の分は強化の値に足すので、BufferOverflow などの % もかかる
-  const baseHitGain = v('hitGain') + heldDataHitGain(mods, heldData);
+  // 圧縮機能: 1段階ごとに初期ボール数と増殖数が10分の1（端数は切り上げ、最低1個）
+  const shrink = (n: number) => (px.compress > 0 ? Math.max(1, Math.ceil(n * Math.pow(0.1, px.compress) - 1e-9)) : n);
+  // Daemon の分は強化の値に足すので、BufferOverflow などの % もかかる（FINE-TUNE は強化の値だけ）
+  // FINE-TUNE（hitGainBase > 1）: 強化の値 v を v × max(100, v) にする（100 を超えたら2乗）
+  const upHitGain = v('hitGain');
+  const fineTuned = px.hitGainBase > 1 ? upHitGain * Math.max(px.hitGainBase, upHitGain) : upHitGain;
+  const baseHitGain = fineTuned + heldDataHitGain(mods, heldData);
   return {
     power: v('power'),
     powerMult: 1 + mods.powerPct + mods.perDepthPowerPct * maxDepth + mods.missionLevelPowerPct * missionLevels,
     finalPowerMult: px.power,
+    compress: px.compress,
+    powerExp: (1 + mods.powerExpAdd) * (checksumOk(levels) ? 1 : pfx.checksumExp),
+    damageExp: pfx.damageExp,
     bossPowerPct: mods.bossPowerPct,
     lowTracePowerPct: mods.lowTracePowerPct,
     highTracePowerPct: mods.highTracePowerPct,
     topLayersMult: 1 + mods.topLayersPct,
     critChance: mods.critChance,
     halfHpCrit: mods.halfHpCrit,
-    critMult: CRIT_MULT + mods.critMultAdd,
+    critMult: (CRIT_MULT + mods.critMultAdd) * px.critMult,
     critChainHits: mods.critChainHits,
     critDataPct: mods.critDataPct,
     doubleCrit: mods.doubleCrit,
+    halfHpDoubleCrit: mods.halfHpDoubleCrit,
+    revivePowerPct: mods.revivePowerPct,
+    hitKeyPct: mods.hitKeyPct,
+    clearFxMult: 1 - Math.min(0.9, mods.clearFxCut),
+    fastStart: mods.fastStart > 0,
     overflowPct: mods.overflowPct,
     hitGainAtCap: Math.max(0, baseHitGain * (1 + mods.hitGainPct + mods.capHitGainPct) + mods.hitGainFlat) * (1 - Math.min(1, mods.hitGainCutPct)) * px.hitGain,
     capPowerPct: mods.capPowerPct,
@@ -304,23 +366,24 @@ export function buildStats(
     startPowerPct: mods.startPowerPct,
     reviveDrop: Math.min(1, mods.reviveDrop),
     shallowClearPct: mods.shallowClearPct,
-    pctHpDmg: mods.pctHpDmg,
     bottomLayersMult: 1 + mods.bottomLayersPct,
+    // 決まった量なので、獲得データ量の倍率も DATA LEAK の倍率もかけない
     hitDataFlat: mods.noData > 0 ? 0 : mods.hitDataFlat,
     overkill: mods.overkill > 0,
     overflowHitGain: mods.overflowHitGain > 0,
     maxDepth,
     startSharedHits: mods.startSharedHits,
-    split: shrink(v('split') + Math.round(mods.splitAdd)),
+    split: shrink(Math.round((v('split') + Math.round(mods.splitAdd)) * px.balls * px.split)),
     replicatorPct: mods.replicatorPct,
-    startBalls: shrink(Math.max(1, Math.round(v('startBalls') * (1 + mods.startBallsPct) * px.startBalls))),
+    startBalls: shrink(Math.max(1, Math.round(v('startBalls') * (1 + mods.startBallsPct) * px.startBalls * px.balls + px.startBallsAdd))),
     speed: v('speed') * Math.max(MIN_SPEED, 1 + mods.speedPct),
-    dataMult: mods.noData > 0 ? 0 : v('dataGain') * (1 + mods.dataPct) * px.data,
+    dataMult: mods.noData > 0 ? 0 : v('dataGain') * (1 + mods.dataPct) * px.data * pfx.dataMult,
     earlyDataPct: mods.earlyDataPct,
     clearMult: 1 + mods.clearPct,
     bossClearPct: mods.bossClearPct,
     ransomPct: mods.ransomPct,
-    traceMult: v('trace') * Math.max(MIN_TRACE_MULT, 1 - mods.traceRedPct + mods.tracePenaltyPct),
+    // MAELSTROM（半分）は、下限のあとでかける
+    traceMult: v('trace') * Math.max(MIN_TRACE_MULT, 1 - mods.traceRedPct + mods.tracePenaltyPct) * px.trace,
     // 代償で下がっても 0 未満にはしない
     hitGain: Math.max(0, baseHitGain * (1 + mods.hitGainPct) + mods.hitGainFlat) * (1 - Math.min(1, mods.hitGainCutPct)) * px.hitGain,
     dropRate: BASE_DROP_RATE + mods.dropPt,

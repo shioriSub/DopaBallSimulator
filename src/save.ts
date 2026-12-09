@@ -5,6 +5,7 @@
 import { ADDON_VALUES_VERSION, INVENTORY_CAP, migrateItems, START_SLOTS, type AddonId, type AddonItem } from './addons';
 import { newMissionState, type MissionState } from './missions';
 import { newPrestigeState, type PrestigeState } from './prestige';
+import { mergeSingularity, newSingularityState, type SingularityState } from './singularity';
 import { emptyLevels, type Levels } from './upgrades';
 
 /** 数値の調整で古いセーブと釣り合わなくなったため v2 に切り替えた（v1 は読み込まない） */
@@ -16,12 +17,31 @@ export interface Settings {
   volume: number;
   shake: boolean;
   flash: boolean;
-  /** プレステージミッションを始める前に確認を出すか */
-  pmWarn: boolean;
+  /** 実績以外の通知（アドオンの入手・合成・ミッションクリアなど）を出すか */
+  otherToasts: boolean;
+  /** 確認メッセージを出すか（オプションの下のほうでまとめて切り替える） */
+  /** LEGENDARY 以上のアドオンを分解するとき */
+  warnDismantle: boolean;
+  /** アップデート中のアドオンを取り出すとき */
+  warnTakeUpdate: boolean;
+  /** プレステージ・プレステージミッションの開始 */
+  warnPrestige: boolean;
+  /** シンギュラリティ・シンギュラリティミッションの開始 */
+  warnSingularity: boolean;
+  /** プロンプト・オートマトンのリセット */
+  warnReset: boolean;
 }
+
+/**
+ * プレステージスキルの調整に合わせて、セーブデータのプレステージスキルを1回だけリセットした版。
+ * 1: 2026-12-10 もらえるキーのソフトキャップ（深度501から）を入れたとき（キーはそのまま残す）
+ */
+export const SKILL_RESET_VERSION = 1;
 
 export interface SaveData {
   version: 1;
+  /** プレステージスキルを1回だけリセットした版（SKILL_RESET_VERSION） */
+  skillReset: number;
   data: number;
   depth: number;
   maxDepth: number;
@@ -41,6 +61,20 @@ export interface SaveData {
     maxOverflow: number;
     /** ダブルクリティカルの回数 */
     doubleCrits: number;
+    /** 1回のプレステージでもらった最大のキー（JACKPOT） */
+    bestKeyGain: number;
+    /** 前のプレステージから300秒以内にプレステージしたことがあるか（AUTOPILOT） */
+    autopilot: boolean;
+    /** 今のシンギュラリティミッション中に買ったプレステージスキルの数（WARM START。ミッションを始めると0に戻る） */
+    smNodes: number;
+    /** 今のシンギュラリティミッション中に初めてクリアした通常ミッションのレベルの数（LOADOUT。ミッションを始めると0に戻る） */
+    smMissionClears: number;
+    /** 手に入れたアップデート済み（+）のアドオンの最高のレア度（HOTFIX） */
+    bestPlusRarity: number;
+    /** QUARANTINE 中に1つのステージで出た過剰複製の最大数（CONTAINMENT BREACH） */
+    quarantineOverflow: number;
+    /** 今の周回で、シンギュラリティミッション中に自力で初めてクリアした通常ミッションのレベルの数（MANUAL OVERRIDE。プレステージなどで0に戻る） */
+    smRunClears: number;
   };
   /** 達成した実績の id */
   achievements: string[];
@@ -51,6 +85,8 @@ export interface SaveData {
   /** プレステージが解放されたか（実績8行目の報酬） */
   prestigeUnlocked: boolean;
   prestige: PrestigeState;
+  /** シンギュラリティ（実績11行目で解放） */
+  sing: SingularityState;
 }
 
 export interface AddonState {
@@ -81,18 +117,20 @@ export function newAddonState(): AddonState {
 export function newSave(): SaveData {
   return {
     version: 1,
+    skillReset: SKILL_RESET_VERSION,
     data: 0,
     depth: 1,
     maxDepth: 1,
     levels: emptyLevels(),
-    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, pmWarn: true },
-    stats: { totalData: 0, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0 },
+    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, otherToasts: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
+    stats: { totalData: 0, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0, bestKeyGain: 0, autopilot: false, smNodes: 0, smMissionClears: 0, bestPlusRarity: -1, quarantineOverflow: 0, smRunClears: 0 },
     achievements: [],
     addons: newAddonState(),
     missionsUnlocked: false,
     missions: newMissionState(),
     prestigeUnlocked: false,
     prestige: newPrestigeState(),
+    sing: newSingularityState(),
   };
 }
 
@@ -109,6 +147,7 @@ export function loadSave(): SaveData {
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       stats: { ...base.stats, ...(parsed.stats ?? {}) },
       prestige: { ...base.prestige, ...(parsed.prestige ?? {}) },
+      sing: mergeSingularity(base.sing, parsed.sing),
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
       addons: migrateAddons({ ...base.addons, ...(parsed.addons ?? {}) }, parsed.addons?.valuesVersion ?? 1),
       missions: {
@@ -116,9 +155,19 @@ export function loadSave(): SaveData {
         cleared: { ...base.missions.cleared, ...(parsed.missions?.cleared ?? {}) },
       },
       version: 1,
+      skillReset: SKILL_RESET_VERSION,
     };
+    // 調整に合わせて、プレステージスキルを1回だけリセットする（キーは返さない）
+    if ((parsed.skillReset ?? 0) < SKILL_RESET_VERSION) save.prestige.nodes = {};
+    // アップデート枠に入っているアドオンも、持ち物と同じように新しい表に合わせる
+    for (const u of save.sing.updates) if (u) migrateItems([u.item], parsed.addons?.valuesVersion ?? 1);
     // 記録を追加する前のセーブは、持ち物から埋める
     if (parsed.stats?.addonsGot === undefined) save.stats.addonsGot = save.stats.addonDrops + save.stats.merges;
+    // 前の「プレステージミッションの確認」（pmWarn）は、プレステージ・プレステージミッションの確認に引き継ぐ
+    const oldSettings = parsed.settings as (Partial<Settings> & { pmWarn?: boolean }) | undefined;
+    if (oldSettings?.pmWarn === false && oldSettings.warnPrestige === undefined) save.settings.warnPrestige = false;
+    delete (save.settings as { pmWarn?: boolean }).pmWarn;
+    if (parsed.stats?.bestPlusRarity === undefined) save.stats.bestPlusRarity = Math.max(-1, ...save.addons.items.filter((i) => i.plus).map((i) => i.rarity));
     if (parsed.stats?.bestRarity === undefined) save.stats.bestRarity = Math.max(-1, ...save.addons.items.map((i) => i.rarity));
     // 図鑑: 今持っているものは入手済みにする
     if (!Array.isArray(save.addons.discovered)) save.addons.discovered = [];
@@ -131,11 +180,15 @@ export function loadSave(): SaveData {
 
 function migrateAddons(st: AddonState, from: number): AddonState {
   migrateItems(st.items, from);
+  // Rowhammer は版10で Blueprint に置き換えた（図鑑も）
+  st.discovered = (st.discovered ?? []).map((id) => ((id as string) === 'rowhammer' ? 'blueprint' : id));
+  st.discovered = st.discovered.filter((id, i) => st.discovered.indexOf(id) === i);
   st.valuesVersion = ADDON_VALUES_VERSION;
   return st;
 }
 
 export function writeSave(save: SaveData): void {
+  save.sing.lastSeen = Date.now();
   try {
     localStorage.setItem(KEY, JSON.stringify(save));
   } catch {

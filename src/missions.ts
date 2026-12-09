@@ -7,7 +7,6 @@
 import { ADDON_BY_ID, BASE_PERKS, perks, type AddonId } from './addons';
 import { addMods, emptyMods, type Mods } from './mods';
 import type { SaveData } from './save';
-import { pfx } from './pfx';
 import { BASE_FORMULA, formula } from './upgrades';
 
 export type MissionId = 'packet' | 'repair' | 'rate' | 'bandwidth' | 'encryption' | 'timebomb' | 'lockdown';
@@ -201,7 +200,8 @@ export const MISSIONS: MissionDef[] = [
       { text: '永続: 合成したときの数値のぶれが 85%〜115% → 95%〜115% になる', perk: { mergeRollMin: 0.95 } },
       { text: '分解で手に入るフラグメントが2倍', perk: { fragMult: 2 } },
       { text: '永続: 落ちるアドオンのレア度が上がりやすくなる（COMMON 70% → 50%、RARE 23% → 35%、EPIC 6% → 12%、LEGENDARY 1% → 3%）', perk: { betterRarity: true } },
-      { text: '強化されたアドオン（名前に「+」が付く）が手に入るようになる。数値を大きく上げた版で、これから合成・ドロップで手に入るものが「+」になる', perk: { plusItems: true } },
+      // 強化されたアドオン（名前に「+」が付く。perks.plusItems）は、あとで別の報酬に使う
+      { text: '永続: ボール威力が 1.05 乗になる（すべての倍率をかけたあとの威力に指数をかける）', mods: { powerExpAdd: 0.05 } },
     ],
   },
 ];
@@ -235,8 +235,6 @@ export function missionStage(id: MissionId, diff: number): MissionStage {
 
 /** 手に入れた報酬（クリアしたレベルまでのもの） */
 function earned(st: MissionState): Reward[] {
-  // プレステージミッション AMNESIA の間は、報酬が効かない
-  if (pfx.missionRewardsOff) return [];
   return MISSIONS.flatMap((m) => m.rewards.slice(0, st.cleared[m.id]));
 }
 

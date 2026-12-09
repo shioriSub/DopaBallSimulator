@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkAchievements, rowDone } from './achievements';
-import { poolFor } from './addons';
+import { ADDONS, poolFor } from './addons';
 import { SIM_HZ } from './config';
 import { addItem, autoMerge, newItem, rollDrop } from './inventory';
 import { canChallenge, missionStage, newMissionState, recordClear, syncFormula } from './missions';
@@ -120,6 +120,7 @@ describe('実績5行目・6行目と自動合成', () => {
     const item = newItem(save.addons, 'boost', 3, makeRng(1));
     addItem(save.addons, item);
     save.addons.equipped = [item.uid];
+    save.addons.discovered = ADDONS.slice(0, 12).map((a) => a.id);
     checkAchievements(save);
     expect(rowDone(save, 4)).toBe(true);
     expect(rowDone(save, 5)).toBe(true);

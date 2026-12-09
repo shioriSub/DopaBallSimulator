@@ -8,7 +8,7 @@ import { BASE_TRACE_SECONDS } from './config';
 /** ボスステージで増えるファイアウォールの数 */
 export const BOSS_EXTRA_LAYERS = 10;
 /** ボスステージでは逆探知されるまでの時間をこの倍率だけ長くする */
-export const BOSS_TRACE_MULT = 2;
+export const BOSS_TRACE_MULT = 1.25;
 
 /** 20階層ごとのボスステージ */
 export function isBoss(depth: number): boolean {
@@ -19,6 +19,15 @@ export function isBoss(depth: number): boolean {
 export function layerCount(depth: number): number {
   const zone = Math.floor(((depth - 1) % 100) / 20);
   return 10 + 2 * zone + (isBoss(depth) ? BOSS_EXTRA_LAYERS : 0);
+}
+
+/** QUARANTINE の間の層の数（ボスは別） */
+export const QUARANTINE_LAYERS = 3;
+export const QUARANTINE_BOSS_LAYERS = 6;
+
+/** QUARANTINE の間の、通常のステージの層の数 */
+export function quarantineLayerCount(depth: number): number {
+  return isBoss(depth) ? QUARANTINE_BOSS_LAYERS : QUARANTINE_LAYERS;
 }
 
 /** 逆探知ゲージが満タンになるまでの秒数（強化をかける前）。ボスは長い */
@@ -77,9 +86,9 @@ function hpScale(depth: number): number {
  * index 番目（0 が一番上）の層の耐久値。
  * 一番上の層 × (1 + 1枚ごとの増加割合 × index)
  */
-export function layerHp(depth: number, index: number, stepMult = 1): number {
-  // stepMult: ミッション LOCKDOWN で、1枚ごとの上がり幅を大きくする
-  return Math.ceil(BASE_HP * hpScale(depth) * (1 + layerStep(depth) * stepMult * index));
+export function layerHp(depth: number, index: number, stepMult = 1, mult = 1): number {
+  // stepMult: ミッション LOCKDOWN で、1枚ごとの上がり幅を大きくする。mult: QUARANTINE
+  return Math.ceil(BASE_HP * hpScale(depth) * (1 + layerStep(depth) * stepMult * index) * mult);
 }
 
 /**

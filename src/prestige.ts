@@ -5,11 +5,16 @@
  * - プレステージミッション: 弱体化を受けたまま深度100のクリアを目指す（報酬は機能の解放）
  */
 import { ACHIEVEMENTS } from './achievements';
-import { compareItems } from './addons';
-import { newMissionState, syncFormula } from './missions';
-import { emptyMods, type Mods } from './mods';
+import { compareItems, perks, type AddonItem } from './addons';
+import { grantZeroDay } from './inventory';
+import { MISSIONS, newMissionState, recordClear, syncFormula } from './missions';
+import { addMods, emptyMods, type Mods } from './mods';
 import { BASE_PFX, pfx } from './pfx';
 import type { SaveData } from './save';
+import {
+  ACH, automatonLevels, automatonPMissions, effPrestigeCount, STARVATION_HP_DEPTH, HONEYPOT_HP_DEPTH, HONEYPOT_TRACE_PER_HIT, QUARANTINE_HP_DEPTH, ENTROPY_EXP, hasAch, hasPrompt,
+  singMods, singMults,
+} from './singularity';
 import { emptyLevels, UPGRADES, type Levels } from './upgrades';
 
 /** プレステージできる深度（この深度に到達していればよい） */
@@ -29,8 +34,8 @@ export interface NodeDef {
   row: number;
   col: number;
   name: string;
-  /** 効果の説明（lv は今のレベル。くり返しのものだけ使う） */
-  desc(lv: number): string;
+  /** 効果の説明（lv は今のレベル、a は ATTENTION の倍率。くり返しのものだけ使う） */
+  desc(lv: number, a?: number): string;
 }
 
 /** 左上からの距離（行 + 列）ごとのコスト */
@@ -39,10 +44,10 @@ const COST_BY_DIST = [1, 5, 15, 40, 100, 250, 600];
 const REPEAT_COST_GROWTH = 2;
 
 export const NODES: NodeDef[] = [
-  { id: 'n11', row: 0, col: 0, name: '増殖する経験', desc: () => 'プレステージ1回ごとに、ボール威力 +50%（掛け算で別にかける）' },
+  { id: 'n11', row: 0, col: 0, name: '増殖する経験', desc: () => 'プレステージ1回ごとに、ボール威力 +100%（掛け算で別にかける）' },
   { id: 'n12', row: 0, col: 1, name: '置き土産', desc: () => '装備中のアドオンがプレステージで消えない' },
-  { id: 'n13', row: 0, col: 2, name: '太い回線', desc: () => 'プレステージ1回ごとに、獲得データ量 +50%（掛け算で別にかける）' },
-  { id: 'n14', row: 0, col: 3, name: '先行投資', desc: () => 'データで買う強化の値段が半分' },
+  { id: 'n13', row: 0, col: 2, name: '太い回線', desc: () => 'プレステージ1回ごとに、獲得データ量 +100%（掛け算で別にかける）' },
+  { id: 'n14', row: 0, col: 3, name: '先行投資', desc: () => 'データで買う強化の値段が10分の1' },
   { id: 'n21', row: 1, col: 0, name: '初動加速', desc: () => '初期ボール数 ×3' },
   { id: 'n22', row: 1, col: 1, name: '目利き', desc: () => 'アドオンのドロップ率 +10pt' },
   { id: 'n23', row: 1, col: 2, name: '資産運用', desc: () => '所持データの桁数1つごとに、獲得データ量 +20%' },
@@ -51,11 +56,18 @@ export const NODES: NodeDef[] = [
   { id: 'n32', row: 2, col: 1, name: '経験の蓄積', desc: () => 'この周回で壊したファイアウォール100枚ごとに、衝突ごとの威力上昇 +10%' },
   { id: 'n33', row: 2, col: 2, name: '合鍵', desc: () => 'もらえるキー ×2' },
   { id: 'n34', row: 2, col: 3, name: '飽和攻撃', desc: () => '過剰複製の倍率 +100%' },
-  { id: 'n41', row: 3, col: 0, name: '侵入経験', desc: (lv) => `ボール威力 ×2（今 ×${2 ** lv}）` },
-  { id: 'n42', row: 3, col: 1, name: '多重攻撃', desc: (lv) => `ダブルクリティカル率 +5%（今 +${5 * lv}%）` },
-  { id: 'n43', row: 3, col: 2, name: '鍵の複製', desc: (lv) => `もらえるキー +50%（今 +${50 * lv}%）` },
-  { id: 'n44', row: 3, col: 3, name: '共振', desc: (lv) => `衝突ごとの威力上昇 ×2（今 ×${2 ** lv}）` },
+  { id: 'n41', row: 3, col: 0, name: '侵入経験', desc: (lv, a = 1) => `ボール威力 ×${2 * a}（今 ×${fmtMult((2 * a) ** lv)}）` },
+  { id: 'n42', row: 3, col: 1, name: '多重攻撃', desc: (lv, a = 1) => `増殖数 +${50 * a}%（今 +${50 * a * lv}%）` },
+  { id: 'n43', row: 3, col: 2, name: '鍵の複製', desc: (lv, a = 1) => `もらえるキー +${50 * a}%（今 +${50 * a * lv}%）` },
+  { id: 'n44', row: 3, col: 3, name: '共振', desc: (lv, a = 1) => `衝突ごとの威力上昇 ×${2 * a}（今 ×${fmtMult((2 * a) ** lv)}）` },
 ];
+const fmtMult = (v: number) => (v >= 1e6 ? v.toExponential(2).replace('e+', 'e') : String(Math.round(v * 100) / 100));
+
+/** ATTENTION（プロンプト）で、4行目の効果が1.5倍 */
+export function attentionMult(save: SaveData): number {
+  return hasPrompt(save, 'attention') ? 1.5 : 1;
+}
+
 export const NODE_BY_ID = Object.fromEntries(NODES.map((n) => [n.id, n])) as Record<NodeId, NodeDef>;
 
 /** 一番下の行（くり返し強化できる行） */
@@ -94,8 +106,27 @@ export function buyNode(save: SaveData, id: NodeId): string | null {
   if (save.prestige.keys < cost) return `キーが足りません（${cost} 必要）`;
   save.prestige.keys -= cost;
   save.prestige.nodes[id] = nodeLevel(save, id) + 1;
+  // WARM START の条件（自動購入も数える）
+  if (save.sing.mission) save.stats.smNodes++;
   syncPrestige(save);
   return null;
+}
+
+/**
+ * SKILL SCRIPT: 買えるプレステージスキルを自動で買う。
+ * コストの安いものから。同じコストなら左の列から、同じ列なら上の行から。買った数を返す
+ */
+export function autoBuyNodes(save: SaveData): number {
+  if (!hasAch(save, ACH.skillScript) || !save.sing.skillAuto) return 0;
+  let bought = 0;
+  for (let guard = 0; guard < 1000; guard++) {
+    const next = NODES
+      .filter((n) => nodeOpen(save, n.id) && !nodeMaxed(save, n.id) && nodeCost(save, n.id) <= save.prestige.keys)
+      .sort((a, b) => nodeCost(save, a.id) - nodeCost(save, b.id) || a.col - b.col || a.row - b.row)[0];
+    if (!next || buyNode(save, next.id) !== null) break;
+    bought++;
+  }
+  return bought;
 }
 
 /** 買ったマスの数（実績 GRID LOCK） */
@@ -105,26 +136,46 @@ export function nodesBought(save: SaveData): number {
 
 // ---------- 効果 ----------
 
-/** 能力値に掛け算でかかるもの（強化・アドオンの % とは別） */
+/** 能力値に掛け算でかかるもの（強化・アドオンの % とは別。シンギュラリティの分も含む） */
 export interface PrestigeMults {
   power: number;
   data: number;
   hitGain: number;
   startBalls: number;
-  /** 圧縮機能がオンか（初期ボール数・増殖数が10分の1） */
-  compress: boolean;
+  /** 圧縮の段階（0 = オフ。1段階ごとに初期ボール数・増殖数が10分の1） */
+  compress: number;
+  /** 初期ボール数・増殖数の倍率（PARALLELIZE） */
+  balls: number;
+  /** FINE-TUNE: 1 より大きいと、強化「衝突ごとの威力上昇」の値 v を v × max(この値, v) にする */
+  hitGainBase: number;
+  /** クリティカルのダメージ倍率にかける倍率（CHAIN OF THOUGHT） */
+  critMult: number;
+  /** 逆探知ゲージのたまる速さの倍率 */
+  trace: number;
+  /** 初期ボール数に足す個数 */
+  startBallsAdd: number;
+  /** 増殖数の倍率（多重攻撃） */
+  split: number;
 }
-export const NO_PRESTIGE: PrestigeMults = { power: 1, data: 1, hitGain: 1, startBalls: 1, compress: false };
+export const NO_PRESTIGE: PrestigeMults = {
+  power: 1, data: 1, hitGain: 1, startBalls: 1, compress: 0, balls: 1, hitGainBase: 1, critMult: 1, trace: 1, startBallsAdd: 0, split: 1,
+};
 
-/** 圧縮機能の倍率 */
-export const COMPRESS_BALLS = 0.1;
-export const COMPRESS_POWER = 30;
-export const COMPRESS_HIT_GAIN = 300;
+/** 圧縮機能の倍率（1段階ごと。sim からも使うので config に置く） */
+export { COMPRESS_BALLS, COMPRESS_POWER, COMPRESS_HIT_GAIN } from './config';
+import { COMPRESS_HIT_GAIN, COMPRESS_POWER } from './config';
+/** 圧縮の段階の上限（SECOND SINGULARITY で選べるようになる） */
+export const COMPRESS_MAX_LEVEL = 3;
 
-/** CLEAN SLATE の間は、キーで買った強化が効かない */
-const nodesActive = (save: SaveData) => save.prestige.mission !== 'clean';
-const has = (save: SaveData, id: NodeId) => nodesActive(save) && nodeLevel(save, id) > 0;
-const lvOf = (save: SaveData, id: NodeId) => (nodesActive(save) ? nodeLevel(save, id) : 0);
+/** 今かかっている圧縮の段階（0 = オフ） */
+export function compressLevel(save: SaveData): number {
+  const p = save.prestige;
+  if (!p.compress || !pmCleared(save, 'narrow')) return 0;
+  return hasAch(save, ACH.secondSingularity) ? Math.max(1, Math.min(COMPRESS_MAX_LEVEL, p.compressLevel)) : 1;
+}
+
+const has = (save: SaveData, id: NodeId) => nodeLevel(save, id) > 0;
+const lvOf = (save: SaveData, id: NodeId) => nodeLevel(save, id);
 
 export function totalUpgradeLevels(levels: Levels): number {
   return UPGRADES.reduce((a, u) => a + levels[u.id], 0);
@@ -132,18 +183,30 @@ export function totalUpgradeLevels(levels: Levels): number {
 
 export function prestigeMults(save: SaveData): PrestigeMults {
   const p = save.prestige;
-  const compress = p.compress && pmCleared(save, 'narrow');
-  let power = has(save, 'n11') ? 1 + 0.5 * p.count : 1;
+  const compress = compressLevel(save);
+  // SIMULATION: 効果の計算に使うプレステージ回数が64倍
+  const count = effPrestigeCount(save);
+  const att = attentionMult(save);
+  let power = has(save, 'n11') ? 1 + 1 * count : 1;
   if (has(save, 'n31')) power *= 1 + totalUpgradeLevels(save.levels) / 100;
-  power *= 2 ** lvOf(save, 'n41');
-  const data = has(save, 'n13') ? 1 + 0.5 * p.count : 1;
+  power *= (2 * att) ** lvOf(save, 'n41');
+  let data = has(save, 'n13') ? 1 + 1 * count : 1;
   let hitGain = has(save, 'n32') ? 1 + Math.floor(p.runLayers / 100) * 0.1 : 1;
-  hitGain *= 2 ** lvOf(save, 'n44');
-  if (compress) {
-    power *= COMPRESS_POWER;
-    hitGain *= COMPRESS_HIT_GAIN;
+  hitGain *= (2 * att) ** lvOf(save, 'n44');
+  if (compress > 0) {
+    power *= COMPRESS_POWER ** compress;
+    hitGain *= COMPRESS_HIT_GAIN ** compress;
   }
-  return { power, data, hitGain, startBalls: has(save, 'n21') ? 3 : 1, compress };
+  const sm = singMults(save);
+  power *= sm.power;
+  data *= sm.data;
+  hitGain *= sm.hitGain;
+  return {
+    power, data, hitGain, startBalls: has(save, 'n21') ? 3 : 1, compress,
+    balls: sm.balls, hitGainBase: sm.hitGainBase, critMult: sm.critMult, trace: sm.trace, startBallsAdd: sm.startBallsAdd,
+    // 多重攻撃: 1レベルごとに増殖数 +50%（足し合わせ）
+    split: 1 + 0.5 * att * lvOf(save, 'n42'),
+  };
 }
 
 /** 足し算で効くもの（ほかの % と同じ扱い） */
@@ -152,8 +215,7 @@ export function prestigeMods(save: SaveData): Mods {
   if (has(save, 'n22')) m.dropPt += 0.1;
   if (has(save, 'n23')) m.dataPct += 0.2 * Math.floor(Math.log10(Math.max(1, save.data)));
   if (has(save, 'n34')) m.overflowPct += 1;
-  m.doubleCrit += 0.05 * lvOf(save, 'n42');
-  return m;
+  return addMods(m, singMods(save));
 }
 
 // ---------- キー ----------
@@ -161,12 +223,23 @@ export function prestigeMods(save: SaveData): Mods {
 /** 今プレステージするともらえるキー（深度101に届いていなければ 0） */
 export function keyGain(save: SaveData): number {
   if (save.maxDepth < PRESTIGE_DEPTH) return 0;
-  const base = 10 * Math.pow(1.05, save.maxDepth - PRESTIGE_DEPTH);
+  // 深度501からはソフトキャップ: 深度500を超えた分の伸びが KEY_SOFTCAP_EXP 乗になる（深度1つごとに ×1.05 → 約 ×1.005）
+  const depth = save.maxDepth > KEY_SOFTCAP_DEPTH ? KEY_SOFTCAP_DEPTH + (save.maxDepth - KEY_SOFTCAP_DEPTH) * KEY_SOFTCAP_EXP : save.maxDepth;
+  const base = 10 * Math.pow(1.05, depth - PRESTIGE_DEPTH);
   // 実績9行目の「もらえるキー +5%」と、鍵の複製の +50% は足し合わせる
   const keyPct = ACHIEVEMENTS.filter((a) => save.achievements.includes(a.id)).reduce((s, a) => s + (a.reward.keyPct ?? 0), 0);
-  const pct = 1 + keyPct + 0.5 * lvOf(save, 'n43');
-  return Math.floor(base * pct * (has(save, 'n33') ? 2 : 1));
+  const pct = 1 + keyPct + 0.5 * attentionMult(save) * lvOf(save, 'n43');
+  const keys = base * pct * (has(save, 'n33') ? 2 : 1);
+  // DISTILL（プロンプト）: ほかの倍率をかけたあとのキーを 1.5 乗
+  return Math.floor(hasPrompt(save, 'distill') ? Math.pow(keys, DISTILL_EXP) : keys);
 }
+
+/** もらえるキーのソフトキャップ: この深度を超えた分は、伸びが KEY_SOFTCAP_EXP 乗になる */
+export const KEY_SOFTCAP_DEPTH = 500;
+export const KEY_SOFTCAP_EXP = 0.1;
+
+/** DISTILL（プロンプト）: もらえるキーにかける指数 */
+export const DISTILL_EXP = 1.5;
 
 export function canPrestige(save: SaveData): boolean {
   return save.maxDepth >= PRESTIGE_DEPTH && !save.prestige.mission && !save.missions.active;
@@ -174,7 +247,11 @@ export function canPrestige(save: SaveData): boolean {
 
 // ---------- プレステージミッション ----------
 
-export type PMissionId = 'manual' | 'thin' | 'scrap' | 'amnesia' | 'narrow' | 'clean';
+/**
+ * id はセーブデータに残るので、名前を変えても id はそのまま
+ * （manual = DATA LEAK、scrap = FIRMWARE LOCK、amnesia = DEJA VU、clean = CHECKSUM）
+ */
+export type PMissionId = 'manual' | 'thin' | 'scrap' | 'amnesia' | 'narrow' | 'clean' | 'zerotrust';
 
 export interface PMissionDef {
   id: PMissionId;
@@ -183,40 +260,56 @@ export interface PMissionDef {
   /** 弱体化 */
   debuff: string;
   reward: string;
-  level: '簡単' | 'ふつう' | '難しい';
   icon: string;
 }
 
+/** DATA LEAK: 手に入るデータの倍率 */
+export const LEAK_DATA_MULT = 0.001;
+/** DEJA VU: 通常ミッションのギミックをまとめてかける */
+export const DEJA_VU_GIMMICK = { ballLossPerSec: 8, regenPct: 0.35, fixedHitGain: 0.1 };
+/** CHECKSUM: 強化の合計レベルがこの数の倍数でないと、ボール威力が CHECKSUM_EXP 乗になる */
+export const CHECKSUM_MOD = 7;
+export const CHECKSUM_EXP = 0.1;
+/** ZERO TRUST: 耐久値を何深度分深いものにするか */
+export const ZERO_TRUST_DEPTH = 50;
+
 export const PMISSIONS: PMissionDef[] = [
   {
-    id: 'manual', name: 'MANUAL OVERRIDE', sub: '手動操作', level: '簡単',
-    debuff: 'データで買う強化の値段が2倍', reward: '強化の自動購入が解放される',
-    icon: '<path d="M8 13V5a2 2 0 0 1 4 0v6"/><path d="M12 11V4a2 2 0 0 1 4 0v8"/><path d="M16 12V7a2 2 0 0 1 4 0v7a8 8 0 0 1-8 8h-1a7 7 0 0 1-6-4l-2-4a2 2 0 0 1 3-2l2 2"/>',
+    id: 'manual', name: 'DATA LEAK', sub: '情報漏洩',
+    debuff: `手に入るデータが ${1 / LEAK_DATA_MULT} 分の1になる`, reward: '強化の自動購入が解放される',
+    icon: '<path d="M12 3c-3 4-6 7.5-6 11a6 6 0 0 0 12 0c0-3.5-3-7-6-11z"/><path d="M10 15a2 2 0 0 0 2 2"/>',
   },
   {
-    id: 'thin', name: 'THIN CLIENT', sub: '軽量端末', level: 'ふつう',
+    id: 'thin', name: 'THIN CLIENT', sub: '軽量端末',
     debuff: 'アドオンの装備スロットが2つになる', reward: 'プレステージのとき、RARE 以下のアドオンが消えない',
     icon: '<rect x="7" y="2" width="10" height="20" rx="1"/><path d="M11 18h2"/>',
   },
   {
-    id: 'scrap', name: 'SCRAP HEAP', sub: 'ジャンク品', level: 'ふつう',
-    debuff: '落ちるアドオンが COMMON だけになる（合成はできる）', reward: 'プレステージのとき、EPIC 以上のアドオンが消えない',
-    icon: '<path d="M3 20h18"/><path d="M5 20l3-8 4 3 3-6 4 11"/><circle cx="16" cy="5" r="2"/>',
+    id: 'scrap', name: 'FIRMWARE LOCK', sub: '書き換え禁止',
+    debuff: '強化「ボール威力」と「獲得データ量」のレベルを上げられない', reward: 'プレステージのとき、EPIC 以上のアドオンが消えない',
+    icon: '<rect x="4" y="11" width="16" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M9 16h6"/>',
   },
   {
-    id: 'amnesia', name: 'AMNESIA', sub: '記憶喪失', level: 'ふつう',
-    debuff: '通常ミッションの報酬が効かない（挑むことはできる）', reward: 'プレステージのとき、ミッションのクリア状況が消えない',
-    icon: '<path d="M12 3a7 7 0 0 0-7 7c0 3 2 4 2 7h10c0-3 2-4 2-7a7 7 0 0 0-7-7z"/><path d="M9 21h6M9 9l6 6M15 9l-6 6"/>',
+    id: 'amnesia', name: 'DEJA VU', sub: '既視感',
+    debuff: `通常ミッションのギミックがまとめてかかる（1秒に ${DEJA_VU_GIMMICK.ballLossPerSec} 個ボールが消える・層が1秒ごとに最大耐久値の ${DEJA_VU_GIMMICK.regenPct * 100}% 回復・衝突ごとの威力上昇が ${DEJA_VU_GIMMICK.fixedHitGain} に固定）`,
+    reward: 'プレステージしたとき、それまでにクリアしていた通常ミッションを、もう一度クリアしたことになる（報酬の ZERO-DAY もそのときもらえる）',
+    icon: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/><path d="M4 4l3 3"/>',
   },
   {
-    id: 'narrow', name: 'NARROW BAND', sub: '狭帯域', level: '難しい',
+    id: 'narrow', name: 'NARROW BAND', sub: '狭帯域',
     debuff: 'ボールの上限が50個になる', reward: '圧縮機能が解放される',
     icon: '<path d="M2 12h5l3-6 4 12 3-6h5"/>',
   },
   {
-    id: 'clean', name: 'CLEAN SLATE', sub: '初期化', level: '難しい',
-    debuff: 'キーで買った強化が効かない', reward: 'キーで買う強化の4行目を、何度でもレベルを上げられるようになる',
-    icon: '<rect x="4" y="4" width="16" height="16"/><path d="M8 12h8"/>',
+    id: 'clean', name: 'CHECKSUM', sub: '検査和',
+    debuff: `データで買う強化の合計レベルが ${CHECKSUM_MOD} の倍数でないとき、ボール威力が ${CHECKSUM_EXP} 乗になる`, reward: 'キーで買う強化の4行目を、何度でもレベルを上げられるようになる',
+    icon: '<rect x="3" y="3" width="18" height="5"/><rect x="3" y="10" width="18" height="3"/><rect x="3" y="15" width="18" height="3"/>',
+  },
+  {
+    id: 'zerotrust', name: 'ZERO TRUST', sub: 'ゼロトラスト',
+    debuff: `ファイアウォールの耐久値が、${ZERO_TRUST_DEPTH}深度分深いものになる（データは元の深度のまま）`,
+    reward: 'プレステージの自動化が解放される（決めた深度に着くと自動でプレステージする）',
+    icon: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M8 12l3 3 5-6"/>',
   },
 ];
 export const PMISSION_BY_ID = Object.fromEntries(PMISSIONS.map((m) => [m.id, m])) as Record<PMissionId, PMissionDef>;
@@ -231,16 +324,16 @@ export function pmUnlocked(save: SaveData): boolean {
 }
 
 export function canStartPMission(save: SaveData): boolean {
-  return pmUnlocked(save) && !save.prestige.mission && !save.missions.active;
+  return pmUnlocked(save) && !save.prestige.mission && !save.missions.active && !save.sing.mission;
 }
 
 /** プレステージミッションを始める（プレステージと同じものがリセットされる。キーはもらえない） */
-export function startPMission(save: SaveData, id: PMissionId): boolean {
-  if (!canStartPMission(save)) return false;
-  resetRun(save);
+export function startPMission(save: SaveData, id: PMissionId): ResetResult | null {
+  if (!canStartPMission(save)) return null;
+  const result = resetRun(save);
   save.prestige.mission = id;
   syncPrestige(save);
-  return true;
+  return result;
 }
 
 /** 中断: 弱体化が解けるだけで、リセットされた状態は戻らない */
@@ -278,65 +371,145 @@ export interface PrestigeState {
   cleared: PMissionId[];
   /** 圧縮機能がオンか */
   compress: boolean;
+  /** 圧縮の段階（SECOND SINGULARITY で選べる） */
+  compressLevel: number;
   /** 強化の自動購入がオンか */
   autoBuy: boolean;
+  /** プレステージの自動化がオンか（ZERO TRUST の報酬） */
+  autoPrestige: boolean;
+  /** この深度に着いたら自動でプレステージする */
+  autoPrestigeDepth: number;
 }
 
 export function newPrestigeState(): PrestigeState {
-  return { count: 0, keys: 0, keysTotal: 0, nodes: {}, runLayers: 0, bestDepth: 1, mission: null, cleared: [], compress: false, autoBuy: true };
+  return {
+    count: 0, keys: 0, keysTotal: 0, nodes: {}, runLayers: 0, bestDepth: 1, mission: null, cleared: [], compress: false, compressLevel: 1, autoBuy: true,
+    autoPrestige: false, autoPrestigeDepth: PRESTIGE_DEPTH,
+  };
+}
+
+/** プレステージの自動化で決められる深度（下限はプレステージできる深度） */
+export function clampAutoDepth(depth: number): number {
+  return Math.max(PRESTIGE_DEPTH, Math.round(depth));
+}
+
+/** 今、自動でプレステージするべきか（ZERO TRUST の報酬がオンで、決めた深度に着いている） */
+export function shouldAutoPrestige(save: SaveData): boolean {
+  const p = save.prestige;
+  return pmCleared(save, 'zerotrust') && p.autoPrestige && save.maxDepth >= clampAutoDepth(p.autoPrestigeDepth) && canPrestige(save);
 }
 
 /** pfx と、ミッションの報酬による式を今の状態に合わせる */
 export function syncPrestige(save: SaveData): void {
   Object.assign(pfx, BASE_PFX);
   const m = save.prestige.mission;
-  pfx.costMult = (has(save, 'n14') ? 0.5 : 1) * (m === 'manual' ? 2 : 1);
+  pfx.costMult = has(save, 'n14') ? 0.1 : 1;
+  if (m === 'manual') pfx.dataMult = LEAK_DATA_MULT;
   if (m === 'thin') pfx.slotLimit = 2;
-  if (m === 'scrap') pfx.commonOnly = true;
-  if (m === 'amnesia') pfx.missionRewardsOff = true;
+  if (m === 'scrap') pfx.lockedUpgrades = ['power', 'dataGain'];
+  if (m === 'amnesia') pfx.stageGimmick = { ...DEJA_VU_GIMMICK };
   if (m === 'narrow') pfx.ballCap = 50;
+  if (m === 'clean') { pfx.checksumMod = CHECKSUM_MOD; pfx.checksumExp = CHECKSUM_EXP; }
+  if (m === 'zerotrust') pfx.hpDepthAdd = ZERO_TRUST_DEPTH;
+  // シンギュラリティミッションの弱体化
+  const sm = save.sing.mission;
+  if (sm === 'entropy') pfx.damageExp = ENTROPY_EXP;
+  // 耐久値を深くする分は、通常ミッションのステージにもかかる
+  if (sm === 'quarantine') { pfx.quarantine = true; pfx.smHpDepth = QUARANTINE_HP_DEPTH; }
+  if (sm === 'deadlock') { pfx.ballVanish = true; pfx.smHpDepth = STARVATION_HP_DEPTH; }
+  if (sm === 'honeypot') { pfx.tracePerHit = HONEYPOT_TRACE_PER_HIT; pfx.smHpDepth = HONEYPOT_HP_DEPTH; }
   syncFormula(save.missions);
+  // SALVAGE MODE: + のアドオンを分解したときのフラグメントが100倍
+  perks.plusFragMult = hasAch(save, ACH.salvageMode) ? 100 : 1;
 }
 
-/** プレステージする。もらったキーを返す（できないときは 0） */
-export function doPrestige(save: SaveData): number {
-  if (!canPrestige(save)) return 0;
+/** プレステージ・プレステージミッションの開始でリセットしたときの結果 */
+export interface ResetResult {
+  /** もう一度クリアしたことになった通常ミッションのレベルの数（DEJA VU の報酬） */
+  replayedLevels: number;
+  /** そのときもらった ZERO-DAY */
+  zeroDays: AddonItem[];
+}
+
+/** プレステージする。もらったキーと、リセットの結果を返す（できないときは null） */
+export function doPrestige(save: SaveData): (ResetResult & { keys: number }) | null {
+  if (!canPrestige(save)) return null;
   const gain = keyGain(save);
+  const sg = save.sing;
   save.prestige.keys += gain;
   save.prestige.keysTotal += gain;
   save.prestige.count++;
-  resetRun(save);
+  sg.runKeys += gain;
+  sg.bestGainRun = Math.max(sg.bestGainRun, gain);
+  save.stats.bestKeyGain = Math.max(save.stats.bestKeyGain, gain);
+  // AUTOPILOT: 前のプレステージから300秒以内
+  if (sg.sincePrestige >= 0 && sg.sincePrestige <= AUTOPILOT_SECONDS) save.stats.autopilot = true;
+  sg.sincePrestige = 0;
+  const result = resetRun(save);
   syncPrestige(save);
-  return gain;
+  return { ...result, keys: gain };
 }
 
+/** AUTOPILOT: 前のプレステージからこの秒数以内 */
+export const AUTOPILOT_SECONDS = 300;
+
 /**
- * プレステージとプレステージミッションの開始で、周回の進み具合をリセットする。
- * 残るもの: 実績とその報酬、図鑑、統計の累計、キーと強化、オプション
+ * プレステージ・シンギュラリティと、ミッションの開始で、周回の進み具合をリセットする。
+ * 残るもの: 実績とその報酬、図鑑、統計の累計、キーと強化（シンギュラリティでは別にリセット）、オプション、アップデート枠
+ * mode: 'singularity' のときは、プレステージスキルとプレステージミッションの報酬による「残す」効果は効かない
  */
-export function resetRun(save: SaveData): void {
+export function resetRun(save: SaveData, rand: () => number = Math.random, mode: 'prestige' | 'singularity' = 'prestige'): ResetResult {
   const p = save.prestige;
+  const prestige = mode === 'prestige';
   p.bestDepth = Math.max(p.bestDepth, save.maxDepth);
   save.data = 0;
   save.levels = emptyLevels();
   save.depth = 1;
   save.maxDepth = 1;
   p.runLayers = 0;
+  save.sing.backlog = 0;
+  // MANUAL OVERRIDE: 通常ミッションが未クリアに戻るので、自力でクリアした数も数え直す
+  save.stats.smRunClears = 0;
 
-  // アドオン: 強化とプレステージミッションの報酬で残せる範囲が広がる
+  // アドオン: 強化・ミッションの報酬・実績で残せる範囲が広がる
   const st = save.addons;
-  const keepEquipped = has(save, 'n12');
-  const keepLow = pmCleared(save, 'thin');
-  const keepHigh = pmCleared(save, 'scrap');
+  const keepEquipped = (prestige && has(save, 'n12')) || hasAch(save, ACH.persistence);
+  const keepAll = !prestige && hasAch(save, ACH.safeHarbor);
+  const keepLow = prestige && pmCleared(save, 'thin');
+  const keepHigh = prestige && pmCleared(save, 'scrap');
   const kept = st.items.filter((i) => {
+    if (keepAll) return true;
     if (keepEquipped && st.equipped.includes(i.uid)) return true;
     return i.rarity <= 1 ? keepLow : keepHigh;
   });
   st.items = kept.sort(compareItems);
-  st.equipped = st.equipped.map((u) => (u !== null && keepEquipped && kept.some((i) => i.uid === u) ? u : null));
-  if (!has(save, 'n24')) st.fragments = 0;
+  st.equipped = st.equipped.map((u) => (u !== null && (keepEquipped || keepAll) && kept.some((i) => i.uid === u) ? u : null));
+  const keepFrags = (prestige && has(save, 'n24')) || hasAch(save, ACH.tokenizer);
+  if (!keepFrags) st.fragments = 0;
 
-  // ミッション: AMNESIA の報酬があればクリア状況を残す
-  const cleared = pmCleared(save, 'amnesia') ? save.missions.cleared : newMissionState().cleared;
-  save.missions = { ...newMissionState(), cleared: { ...cleared } };
+  // プレステージミッション: オートマトンで作ったものはクリアしたことになる
+  for (const id of automatonPMissions(save)) if (!p.cleared.includes(id)) p.cleared.push(id);
+
+  // 通常ミッション: いったんすべて未クリアに戻す。DEJA VU の報酬（プレステージのとき）があれば、
+  // クリアしていたレベルを順にもう一度クリアしたことにして、報酬（ZERO-DAY も）を受け取り直す。
+  // オートマトンで作ったレベルも同じようにクリアしたことになる
+  const before = save.missions.cleared;
+  save.missions = newMissionState();
+  syncFormula(save.missions);
+  const result: ResetResult = { replayedLevels: 0, zeroDays: [] };
+  const auto = automatonLevels(save);
+  const replay = prestige && pmCleared(save, 'amnesia');
+  for (const m of MISSIONS) {
+    const upTo = Math.max(auto[m.id] ?? 0, replay ? before[m.id] : 0);
+    for (let d = 1; d <= upTo; d++) {
+      const reward = recordClear(save, m.id, d);
+      if (!reward) continue;
+      result.replayedLevels++;
+      if (reward.addon) {
+        const item = grantZeroDay(save, reward.addon, rand);
+        if (item) result.zeroDays.push(item);
+      }
+    }
+  }
+  return result;
 }

@@ -6,6 +6,8 @@
 export interface Mods {
   /** ボール威力 +% */
   powerPct: number;
+  /** ボール威力を (1 + この値) 乗する（LOCKDOWN レベル5） */
+  powerExpAdd: number;
   /** ボス戦でのボール威力 +% */
   bossPowerPct: number;
   /** 逆探知ゲージが 30% 未満の間のボール威力 +% */
@@ -54,18 +56,28 @@ export interface Mods {
   dropUpgrade: number;
   /** クリティカルのとき、もう一度倍率をかける確率（クリティカル率とは別） */
   doubleCrit: number;
+  /** 耐久値が半分を切った層へのダブルクリティカル率（Heartbleed+） */
+  halfHpDoubleCrit: number;
+  /** Persistence でゲージが戻ったあと、そのステージの間のボール威力 +%（Persistence+） */
+  revivePowerPct: number;
+  /** 衝突するたびに、今プレステージしたときにもらえるキーのこの割合を獲得（Typosquatting+） */
+  hitKeyPct: number;
+  /** ステージクリアの演出をこの割合だけ短くする（Overclock+） */
+  clearFxCut: number;
+  /** 1以上なら、ステージ開始時にボールが最初の層の少し上から勢いよく落ちてくる（Overclock+） */
+  fastStart: number;
   /** ステージ開始から10秒間のボール威力 +% */
   startPowerPct: number;
   /** ゲージが満タンになったとき、1ステージに1回だけゲージをこの量だけ戻す（0.2 = 80% まで戻す） */
   reviveDrop: number;
   /** 最も深く到達した深度より浅いステージで、クリアボーナスにかける倍率の上乗せ（1 = ×2） */
   shallowClearPct: number;
-  /** 衝突ごとに、今の層へ最大耐久値のこの割合の追加ダメージ */
-  pctHpDmg: number;
   /** 最後の3枚の層へのダメージ +% */
   bottomLayersPct: number;
   /** 所持データの4乗根 × この値を、衝突ごとの威力上昇（強化の値）に足す（Daemon） */
   heldDataHitGain: number;
+  /** 所持データ × この値を、衝突ごとの威力上昇（強化の値）に足す（Daemon+ の2つ目の効果） */
+  heldDataHitGainLin: number;
   /** プレステージでもらえるキー +%（実績9行目） */
   keyPct: number;
   /** ファイアウォールに衝突するたびに手に入る決まった量のデータ（獲得データ量の倍率はかからない） */
@@ -108,12 +120,12 @@ export interface Mods {
 
 export function emptyMods(): Mods {
   return {
-    powerPct: 0, bossPowerPct: 0, lowTracePowerPct: 0, highTracePowerPct: 0, perDepthPowerPct: 0, missionLevelPowerPct: 0,
+    powerPct: 0, powerExpAdd: 0, bossPowerPct: 0, lowTracePowerPct: 0, highTracePowerPct: 0, perDepthPowerPct: 0, missionLevelPowerPct: 0,
     topLayersPct: 0, critChance: 0, hitGainPct: 0, hitGainFlat: 0, hitGainCutPct: 0, halfHpCrit: 0, critMultAdd: 0,
     critChainHits: 0, critDataPct: 0, splitAdd: 0, clearFragments: 0, noData: 0, startSharedHits: 0,
     overflowPct: 0, capHitGainPct: 0, capPowerPct: 0, capClearPct: 0, timePowerPct: 0,
-    dropUpgrade: 0, doubleCrit: 0,
-    startPowerPct: 0, reviveDrop: 0, shallowClearPct: 0, pctHpDmg: 0, bottomLayersPct: 0, heldDataHitGain: 0, keyPct: 0, hitDataFlat: 0, overkill: 0, overflowHitGain: 0, speedPct: 0, traceRedPct: 0, tracePenaltyPct: 0,
+    dropUpgrade: 0, doubleCrit: 0, halfHpDoubleCrit: 0, revivePowerPct: 0, hitKeyPct: 0, clearFxCut: 0, fastStart: 0,
+    startPowerPct: 0, reviveDrop: 0, shallowClearPct: 0, bottomLayersPct: 0, heldDataHitGain: 0, heldDataHitGainLin: 0, keyPct: 0, hitDataFlat: 0, overkill: 0, overflowHitGain: 0, speedPct: 0, traceRedPct: 0, tracePenaltyPct: 0,
     startBallsPct: 0, replicatorPct: 0, dataPct: 0, earlyDataPct: 0, clearPct: 0, bossClearPct: 0,
     ransomPct: 0, dropPt: 0, breakHeal: 0, hitDataPct: 0, failDataPct: 0,
   };

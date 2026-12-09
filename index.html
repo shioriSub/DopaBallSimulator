@@ -15,11 +15,11 @@
       <header class="hud">
         <div class="hud-row">
           <div class="stat">
-            <div class="label">深度</div>
+            <div class="label">深度<span id="missionBadge" class="boss-badge mission-badge" hidden>MISSION</span><span id="pmBadge" class="boss-badge pm-badge" hidden>PRESTIGE</span></div>
             <div class="depth-ctl">
               <button id="prevDepth10" class="icon-btn jump-btn" aria-label="10個前の深度へ" title="10個前の深度へ">◀◀</button>
               <button id="prevDepth" class="icon-btn" aria-label="前の深度へ">◀</button>
-              <div class="value"><span id="depth">1</span><small>F</small><span id="bossBadge" class="boss-badge" hidden>BOSS</span><span id="missionBadge" class="boss-badge mission-badge" hidden>MISSION</span><span id="pmBadge" class="boss-badge pm-badge" hidden>PRESTIGE</span></div>
+              <div class="value"><span id="depth">1</span><small>F</small><span id="bossBadge" class="boss-badge" hidden>BOSS</span></div>
               <button id="nextDepth" class="icon-btn" aria-label="次の深度へ">▶</button>
               <button id="nextDepth10" class="icon-btn jump-btn" aria-label="10個先の深度へ" title="10個先の深度へ（最も深く到達した深度まで）">▶▶</button>
               <button id="loopDepth" class="icon-btn loop-btn" aria-pressed="false" aria-label="クリアしても次へ進まず、この深度をくり返す">
