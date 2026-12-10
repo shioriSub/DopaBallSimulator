@@ -35,16 +35,8 @@ export interface Settings {
   warnReset: boolean;
 }
 
-/**
- * プレステージスキルの調整に合わせて、セーブデータのプレステージスキルを1回だけリセットした版。
- * 1: 2026-12-10 もらえるキーのソフトキャップ（深度501から）を入れたとき（キーはそのまま残す）
- */
-export const SKILL_RESET_VERSION = 1;
-
 export interface SaveData {
   version: 1;
-  /** プレステージスキルを1回だけリセットした版（SKILL_RESET_VERSION） */
-  skillReset: number;
   /** 所持データ（大きな数。セーブには文字列で入る） */
   data: Decimal;
   depth: number;
@@ -123,7 +115,6 @@ export function newAddonState(): AddonState {
 export function newSave(): SaveData {
   return {
     version: 1,
-    skillReset: SKILL_RESET_VERSION,
     data: ZERO,
     depth: 1,
     maxDepth: 1,
@@ -161,15 +152,12 @@ export function loadSave(): SaveData {
         cleared: { ...base.missions.cleared, ...(parsed.missions?.cleared ?? {}) },
       },
       version: 1,
-      skillReset: SKILL_RESET_VERSION,
     };
     // 大きな数は文字列で保存している（前の版は number。∞ は null になっていたので 0 に戻す）
     // null は number のころに ∞ だったもの: number の上限（約 1.8e308）として読み込む
     const fromOld = (v: unknown) => (v === null ? new Decimal(Number.MAX_VALUE) : toBig(v));
     save.data = fromOld(parsed.data);
     save.stats.totalData = fromOld(parsed.stats?.totalData);
-    // 調整に合わせて、プレステージスキルを1回だけリセットする（キーは返さない）
-    if ((parsed.skillReset ?? 0) < SKILL_RESET_VERSION) save.prestige.nodes = {};
     // アップデート枠に入っているアドオンも、持ち物と同じように新しい表に合わせる
     for (const u of save.sing.updates) if (u) migrateItems([u.item], parsed.addons?.valuesVersion ?? 1);
     // 記録を追加する前のセーブは、持ち物から埋める

@@ -9,7 +9,7 @@ import {
   pmUnlocked, shouldAutoPrestige, startPMission, syncPrestige,
 } from './prestige';
 import { makeRng } from './rng';
-import { loadSave, newSave, type SaveData } from './save';
+import { newSave, type SaveData } from './save';
 import { SIM_HZ } from './config';
 import { StageSim } from './sim';
 import { layerHp } from './stage';
@@ -47,27 +47,6 @@ describe('キーとプレステージ', () => {
     // 100深度で ×1.05^100（約131倍）ではなく ×1.05^10（約1.63倍）
     expect(keyGain(s)).toBe(Math.floor(10 * 1.05 ** 409));
     expect(keyGain(s) / at500).toBeLessThan(1.7);
-  });
-  it('セーブデータを読むと、プレステージスキルを1回だけリセットする（キーは残す）', () => {
-    const store = new Map<string, string>();
-    const g = globalThis as { localStorage?: unknown };
-    const prev = g.localStorage;
-    g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
-    try {
-      const old = newSave() as Partial<SaveData>;
-      delete old.skillReset;
-      old.prestige!.nodes = { n11: 1, n41: 5 };
-      old.prestige!.keys = 1234;
-      store.set('dopaball.save.v2', JSON.stringify(old));
-      const a = loadSave();
-      expect(a.prestige.nodes).toEqual({});
-      expect(a.prestige.keys).toBe(1234);
-      a.prestige.nodes = { n11: 1 };
-      store.set('dopaball.save.v2', JSON.stringify(a));
-      expect(loadSave().prestige.nodes).toEqual({ n11: 1 });
-    } finally {
-      g.localStorage = prev;
-    }
   });
   it('プレステージでリセットされるもの・残るもの', () => {
     const s = fresh();
