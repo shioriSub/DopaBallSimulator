@@ -195,14 +195,15 @@ export class Ui {
     for (const t of TABS) {
       const b = document.createElement('button');
       const locked = !!t.lock?.(this.save);
-      const glow = t.id === 'addon' && this.save.addons.glow;
+      const glow = t.id === 'addon' ? this.save.addons.glow : this.save.tabGlow.includes(t.id);
       b.className = 'tab' + (t.id === this.tab ? ' active' : '') + (locked ? ' locked' : '') + (glow ? ' glow' : '');
       b.innerHTML = (locked ? LOCK_SVG : '') + t.name;
       b.addEventListener('click', () => {
         this.tab = t.id;
         // 解放を知らせる光は、タブを押したら止める
-        if (t.id === 'addon' && this.save.addons.glow) {
-          this.save.addons.glow = false;
+        if (glow) {
+          if (t.id === 'addon') this.save.addons.glow = false;
+          else this.save.tabGlow = this.save.tabGlow.filter((id) => id !== t.id);
           this.h.settingsChanged();
         }
         this.renderTabs();

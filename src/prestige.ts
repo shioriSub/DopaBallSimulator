@@ -42,7 +42,7 @@ export interface NodeDef {
 }
 
 /** 左上からの距離（行 + 列）ごとのコスト */
-const COST_BY_DIST = [1, 5, 15, 40, 100, 250, 600];
+const COST_BY_DIST = [1, 6, 15, 40, 100, 250, 600];
 /** 一番下の行は、1レベルごとにコストがこの倍率で上がる */
 const REPEAT_COST_GROWTH = 2;
 

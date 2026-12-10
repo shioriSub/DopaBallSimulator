@@ -184,7 +184,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => discoveredCount(s) >= 12, progress: (s) => [discoveredCount(s), 12],
   },
   {
-    id: 'new_routes', row: 4, name: 'NEW ROUTES', desc: 'BANDWIDTH CAP と ENCRYPTION をどちらもレベル1でクリアする', ...row5Reward,
+    id: 'new_routes', row: 4, name: 'NEW ROUTES', desc: 'ミッション BANDWIDTH CAP と ENCRYPTION をどちらもレベル1でクリアする', ...row5Reward,
     check: (s) => s.missions.cleared.bandwidth >= 1 && s.missions.cleared.encryption >= 1,
   },
   {
@@ -227,7 +227,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => s.addons.fragments >= 100, progress: (s) => [Math.floor(s.addons.fragments), 100],
   },
   {
-    id: 'back_doors', row: 6, name: 'BACK DOORS', desc: 'TIME BOMB と LOCKDOWN をどちらもレベル1でクリアする', ...row7Reward,
+    id: 'back_doors', row: 6, name: 'BACK DOORS', desc: 'ミッション TIME BOMB と LOCKDOWN をどちらもレベル1でクリアする', ...row7Reward,
     check: (s) => s.missions.cleared.timebomb >= 1 && s.missions.cleared.lockdown >= 1,
   },
   {

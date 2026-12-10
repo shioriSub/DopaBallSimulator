@@ -248,6 +248,26 @@ describe('∞ の先（break_infinity）', () => {
     expect(loaded.stats.totalData.toNumber()).toBe(Number.MAX_VALUE);
     localStorage.removeItem('dopaball.save.v2');
   });
+
+  it('暗転ストーリーを入れる前のセーブ: もう実行したプレステージ・シンギュラリティの話は流さない', () => {
+    const store = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
+    const old = (prestiges: number, sings: number) => {
+      const json = JSON.parse(JSON.stringify(newSave()));
+      delete json.story;
+      delete json.tabGlow;
+      json.prestige.count = prestiges;
+      json.sing.count = sings;
+      localStorage.setItem('dopaball.save.v2', JSON.stringify(json));
+      return loadSave();
+    };
+    expect(old(0, 0).story).toEqual({ prestige: false, singularity: false });
+    expect(old(3, 0).story).toEqual({ prestige: true, singularity: false });
+    // シンギュラリティでプレステージの回数は 0 に戻る
+    expect(old(0, 1).story).toEqual({ prestige: true, singularity: true });
+    expect(old(0, 0).tabGlow).toEqual([]);
+    localStorage.removeItem('dopaball.save.v2');
+  });
 });
 
 describe('アドオンの整列', () => {

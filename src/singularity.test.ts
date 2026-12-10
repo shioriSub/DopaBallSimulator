@@ -547,7 +547,7 @@ describe('ほかの実績の効果', () => {
   it('SKILL SCRIPT: 安いものから、同じコストなら左の列から買う', () => {
     const s = fresh();
     give(s, ACH.skillScript);
-    s.prestige.keys = 1 + 5 + 5;
+    s.prestige.keys = 1 + 6 + 6;
     expect(autoBuyNodes(s)).toBe(3);
     expect(['n11', 'n21', 'n12'].every((id) => nodeLevel(s, id as never) === 1)).toBe(true);
     expect(NODES.filter((n) => nodeLevel(s, n.id) > 0).length).toBe(3);

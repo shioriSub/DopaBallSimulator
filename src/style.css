@@ -496,6 +496,14 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .apo-lines p { color: #c9d8ea; font-size: 14px; line-height: 1.9; margin: 6px 0; opacity: 0; animation: apo-line 1.4s ease both; }
 .apo-lines p:first-child { font-family: var(--num); color: var(--warn); letter-spacing: .12em; }
 .apo-btn { margin-top: 28px; opacity: 0; animation: apo-line 1s ease both; }
+/* プレステージ・シンギュラリティの暗転ストーリー（アポカリプスの暗転を使い回す。行は JS で順に出す） */
+.story { cursor: pointer; }
+.story-title { font-family: var(--num); font-size: 24px; letter-spacing: .3em; color: var(--story); text-shadow: 0 0 18px color-mix(in srgb, var(--story) 70%, transparent); margin-bottom: 22px; opacity: 0; animation: apo-line 1.2s ease .2s both; }
+.story-lines p, .story-btn { opacity: 0; transform: translateY(6px); transition: opacity .7s ease, transform .7s ease; }
+.story-lines p { color: #c9d8ea; font-size: 14px; line-height: 1.9; margin: 6px 0; }
+.story-lines p:first-child { font-family: var(--num); color: var(--story); letter-spacing: .12em; }
+.story-btn { margin-top: 26px; visibility: hidden; }
+.story-lines p.show, .story-btn.show { opacity: 1; transform: none; visibility: visible; }
 @keyframes apo-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes apo-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes apo-line { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

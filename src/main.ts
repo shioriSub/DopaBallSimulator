@@ -22,6 +22,7 @@ import {
   ROW_SINGULARITY, ROW_SMISSION, runCiCd, savePreset, startSMission, tickUpdates,
 } from './singularity';
 import { showApocalypse } from './apocalypse';
+import { showStory, type StoryKind } from './story';
 import { ACHIEVEMENT_KINDS, setToastFilter, showToast } from './toast';
 import {
   BALL_CAP, CLEAR_DELAY, FAIL_DELAY, FIELD_H, FIELD_W, SIM_HZ,
@@ -402,6 +403,15 @@ function runSingularity(): void {
   });
   showReplay(result);
   afterReset();
+  firstStory('singularity');
+}
+
+/** 暗転ストーリー: プレステージ・シンギュラリティの最初の1回だけ流す */
+function firstStory(kind: StoryKind): void {
+  if (save.story[kind]) return;
+  save.story[kind] = true;
+  writeSave(save);
+  showStory(kind);
 }
 
 /** プレステージする（auto: プレステージの自動化によるもの） */
@@ -414,6 +424,7 @@ function runPrestige(auto: boolean): void {
   });
   showReplay(result);
   afterReset();
+  firstStory('prestige');
 }
 
 /** DEJA VU の報酬で、もう一度クリアしたことになった通常ミッションを知らせる */
@@ -536,11 +547,13 @@ function updateAchievements(): void {
     if (r.row === 0 && !save.addons.unlocked) unlockAddons();
     if (r.row === 1 && !save.missionsUnlocked) {
       save.missionsUnlocked = true;
+      save.tabGlow.push('mission');
       showToast({ kind: 'ROW COMPLETE', title: 'ミッション解放', body: '実績の2行目をそろえました。「ミッション」タブから挑戦できます', sticky: true, color: '#9fffd8' });
     }
     if (r.row >= 2) {
       applyRowRewards();
       if (r.row === 4) runAutoMerge();
+      if (r.row === ROW_SINGULARITY) save.tabGlow.push('singularity');
       const where = r.row === ROW_SINGULARITY ? '<br>「シンギュラリティ」タブが使えるようになりました'
         : r.row === ROW_SMISSION ? '<br>ミッションのタブの「シンギュラリティミッション」から挑戦できます' : '';
       showToast({ kind: 'ROW COMPLETE', title: r.rewardText, body: `実績の${r.row + 1}行目をそろえました${where}`, sticky: true, color: '#9fffd8' });
@@ -566,7 +579,10 @@ function applyRowRewards(): void {
   const bonus = [3, 5, 9, 14].filter((r) => rowDone(save, r)).length * INVENTORY_BONUS;
   st.capacity = Math.max(st.capacity, INVENTORY_CAP + bonus);
   if (rowDone(save, 6) && st.equipped.length < MAX_SLOTS) st.equipped.push(null);
-  if (rowDone(save, 7)) save.prestigeUnlocked = true;
+  if (rowDone(save, 7) && !save.prestigeUnlocked) {
+    save.prestigeUnlocked = true;
+    save.tabGlow.push('prestige');
+  }
 }
 applyRowRewards();
 

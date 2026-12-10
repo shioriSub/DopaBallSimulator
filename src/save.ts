@@ -85,6 +85,10 @@ export interface SaveData {
   prestige: PrestigeState;
   /** シンギュラリティ（実績11行目で解放） */
   sing: SingularityState;
+  /** 暗転ストーリーを見たか（最初の1回だけ流す） */
+  story: { prestige: boolean; singularity: boolean };
+  /** 新しく解放されたことを知らせるため、光らせるタブ（アドオンは addons.glow） */
+  tabGlow: string[];
 }
 
 export interface AddonState {
@@ -128,6 +132,8 @@ export function newSave(): SaveData {
     prestigeUnlocked: false,
     prestige: newPrestigeState(),
     sing: newSingularityState(),
+    story: { prestige: false, singularity: false },
+    tabGlow: [],
   };
 }
 
@@ -145,6 +151,8 @@ export function loadSave(): SaveData {
       stats: { ...base.stats, ...(parsed.stats ?? {}) },
       prestige: { ...base.prestige, ...(parsed.prestige ?? {}) },
       sing: mergeSingularity(base.sing, parsed.sing),
+      story: { ...base.story, ...(parsed.story ?? {}) },
+      tabGlow: Array.isArray(parsed.tabGlow) ? parsed.tabGlow : [],
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
       addons: migrateAddons({ ...base.addons, ...(parsed.addons ?? {}) }, parsed.addons?.valuesVersion ?? 1),
       missions: {
@@ -168,6 +176,11 @@ export function loadSave(): SaveData {
     delete (save.settings as { pmWarn?: boolean }).pmWarn;
     if (parsed.stats?.bestPlusRarity === undefined) save.stats.bestPlusRarity = Math.max(-1, ...save.addons.items.filter((i) => i.plus).map((i) => i.rarity));
     if (parsed.stats?.bestRarity === undefined) save.stats.bestRarity = Math.max(-1, ...save.addons.items.map((i) => i.rarity));
+    // 暗転ストーリーを入れる前のセーブ: もう実行したものは流さない
+    if (parsed.story === undefined) {
+      const sings = parsed.sing?.count ?? 0;
+      save.story = { prestige: (parsed.prestige?.count ?? 0) > 0 || sings > 0, singularity: sings > 0 };
+    }
     // 図鑑: 今持っているものは入手済みにする
     if (!Array.isArray(save.addons.discovered)) save.addons.discovered = [];
     for (const i of save.addons.items) if (!save.addons.discovered.includes(i.id)) save.addons.discovered.push(i.id);

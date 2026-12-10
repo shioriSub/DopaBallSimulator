@@ -93,7 +93,7 @@ describe('4×4 の強化', () => {
   });
   it('コストは左上からの距離で上がる', () => {
     const s = fresh();
-    expect(['n11', 'n12', 'n22', 'n33', 'n44'].map((id) => nodeCost(s, id as never))).toEqual([1, 5, 15, 100, 600]);
+    expect(['n11', 'n12', 'n22', 'n33', 'n44'].map((id) => nodeCost(s, id as never))).toEqual([1, 6, 15, 100, 600]);
   });
   it('4行目は CHECKSUM をクリアするまで1回だけ。クリア後はレベルごとにコストが ×2', () => {
     const s = fresh();

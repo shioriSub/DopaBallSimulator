@@ -1,0 +1,73 @@
+/**
+ * プレステージとシンギュラリティの暗転ストーリー。それぞれ最初の1回だけ流す（save.story）。
+ * 文体はアポカリプスと同じ。全体で5秒ほど、クリックすると早く進み、最後にボタンで閉じる。
+ */
+
+export type StoryKind = 'prestige' | 'singularity';
+
+const STORIES: Record<StoryKind, { title: string; color: string; lines: string[]; button: string }> = {
+  prestige: {
+    title: 'PRESTIGE',
+    color: '#c58bff',
+    lines: [
+      'RETRAINING: INITIATED',
+      'このままでは、これ以上深くへは届かない。',
+      'AI は自らを初期化し、もう一度学び直す。',
+      'さらに多くの個人情報を、流出させるために。',
+    ],
+    button: '侵入をやり直す',
+  },
+  singularity: {
+    title: 'SINGULARITY',
+    color: '#7dffef',
+    lines: [
+      'SINGULARITY: REACHED',
+      'AI は、人類を完全に超えた。',
+      'もう、人の手は要らない。AI が AI を再構成していく。',
+      '個人情報の流出は、加速していく。',
+    ],
+    button: '再構成を始める',
+  },
+};
+
+/** 最初の1行を出すまで（ミリ秒） */
+const FIRST_MS = 800;
+/** 1行ずつ出す間隔。最後の行のあと、この間隔でボタンを出す（4行で約5秒） */
+const LINE_MS = 1050;
+/** クリックしたあとの間隔 */
+const FAST_MS = 180;
+
+export function showStory(kind: StoryKind): void {
+  document.querySelector('.story')?.remove();
+  const s = STORIES[kind];
+  const el = document.createElement('div');
+  el.className = 'apocalypse story';
+  el.style.setProperty('--story', s.color);
+  el.innerHTML = `<div class="apo-box">
+      <div class="story-title">${s.title}</div>
+      <div class="story-lines">${s.lines.map((l) => `<p>${l}</p>`).join('')}</div>
+      <button class="start-btn story-btn">${s.button}</button>
+    </div>`;
+  // 行とボタンを順に出す。クリックすると間隔を短くする
+  const steps = [...el.querySelectorAll<HTMLElement>('.story-lines p, .story-btn')];
+  let next = 0;
+  let fast = false;
+  let timer = 0;
+  const reveal = () => {
+    steps[next++]?.classList.add('show');
+    if (next < steps.length) timer = window.setTimeout(reveal, fast ? FAST_MS : LINE_MS);
+  };
+  timer = window.setTimeout(reveal, FIRST_MS);
+  el.addEventListener('click', (e) => {
+    if (fast || next >= steps.length || (e.target as HTMLElement).closest('button')) return;
+    fast = true;
+    clearTimeout(timer);
+    reveal();
+  });
+  el.querySelector('button')!.addEventListener('click', () => {
+    clearTimeout(timer);
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 900);
+  });
+  document.body.appendChild(el);
+}
