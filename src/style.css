@@ -118,7 +118,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .tab.active { color: #fff; background: linear-gradient(180deg, rgba(47, 139, 255, .35), rgba(47, 139, 255, .1)); border-color: var(--blue); text-shadow: 0 0 8px rgba(63, 224, 255, .8); }
 .tab.locked { color: #3e5675; }
 .tab svg { width: 10px; height: 10px; }
-.panel { flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--line-soft); background: rgba(7, 18, 38, .7); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.panel { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; border: 1px solid var(--line-soft); background: rgba(7, 18, 38, .7); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 /* 中身が多いときに子要素が縮んで、ボタンなどが枠からはみ出さないようにする（パネル全体をスクロールする） */
 .panel > * { flex-shrink: 0; }
 .panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 8px; }

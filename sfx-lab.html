@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>効果音の試聴（開発用）</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #030814; color: #d6ecff; font-family: 'Noto Sans JP', system-ui, sans-serif; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    p.note { margin: 0 0 20px; color: #7f9cc4; font-size: 13px; }
+    section { border: 1px solid #16406e; background: #0a1a33; border-radius: 8px; padding: 16px; margin-bottom: 16px; max-width: 720px; }
+    h2 { font-size: 15px; margin: 0 0 4px; }
+    .desc { color: #9fb8d8; font-size: 13px; margin: 0 0 12px; line-height: 1.6; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+    button { background: #12305a; color: #d6ecff; border: 1px solid #2a5d9a; border-radius: 6px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+    button:hover { background: #1a4176; }
+    button.new { border-color: #7dffef; color: #7dffef; }
+    button.old { border-color: #6b7f99; color: #a9b8cc; }
+    label { font-size: 13px; color: #9fb8d8; display: flex; gap: 8px; align-items: center; }
+    output { min-width: 3em; color: #d6ecff; }
+  </style>
+</head>
+<body>
+  <h1>効果音の試聴（開発用）</h1>
+  <p class="note">「新」が作り直した音、「旧」が今ゲームで鳴っている音です。最初のクリックで音が出るようになります。</p>
+
+  <section>
+    <label>全体の音量 <input id="vol" type="range" min="0" max="100" value="70"><output id="volOut">70</output></label>
+  </section>
+
+  <section>
+    <h2>1. 衝突音（重要度 0）</h2>
+    <p class="desc">ボールがファイアウォールに当たるたびに鳴る音（0.045秒ごとにまとめて1回）。層が削れるほど音程が上がります。</p>
+    <div class="row">
+      <label>層の削れ具合 <input id="hitProg" type="range" min="0" max="100" value="0"><output id="hitProgOut">0%</output></label>
+      <label>まとめた衝突の数 <input id="hitCount" type="range" min="0" max="3" step="1" value="0"><output id="hitCountOut">1</output></label>
+    </div>
+    <div class="row">
+      <button class="new" id="hitNew">新: 1回</button>
+      <button class="old" id="hitOld">旧: 1回</button>
+    </div>
+    <div class="row">
+      <button class="new" id="hitRunNew">新: 層を1枚壊すまで（3秒）</button>
+      <button class="old" id="hitRunOld">旧: 層を1枚壊すまで（3秒）</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. 失敗音（暗い系統）</h2>
+    <p class="desc">逆探知されたとき・ボールが全滅したときに鳴る音。ほかの音と同じ響きを、暗い和音（D マイナー）にしてこもらせます。</p>
+    <div class="row">
+      <button class="new" id="failNew">新</button>
+      <button class="old" id="failOld">旧</button>
+    </div>
+  </section>
+
+  <section>
+    <label><input id="noWav" type="checkbox"> WAV を鳴らさず、重ねる合成音だけを聞く（4）</label>
+  </section>
+
+  <section>
+    <h2>3. 層の破壊（WAV の代わりの合成音）</h2>
+    <p class="desc">「新」は合成音だけ、「旧」はこれまでの WAV の破壊音（下の層ほど少し高く再生）です。結晶の板が割れて砕け散る「パキィン…シャラ」。下の層ほど音階を上り、最後の1枚は和音で開きます。</p>
+    <div class="row">
+      <label>何枚目の層か <input id="brIndex" type="range" min="0" max="21" value="0"><output id="brIndexOut">1</output></label>
+    </div>
+    <div class="row">
+      <button class="new" id="brNew">新: 通常の層</button>
+      <button class="old" id="brOld">旧: 通常の層</button>
+      <button class="new" id="brBigNew">新: 最後の1枚</button>
+      <button class="old" id="brBigOld">旧: 最後の1枚</button>
+    </div>
+    <div class="row">
+      <button class="new" id="brRunNew">新: 1ステージ分（10枚を順に）</button>
+      <button class="old" id="brRunOld">旧: 1ステージ分（10枚を順に）</button>
+    </div>
+    <div class="row">
+      <button class="new" id="brFastNew">新: 終盤の速さ（0.15秒ごと＋衝突音）</button>
+      <button class="old" id="brFastOld">旧: 終盤の速さ（0.15秒ごと＋衝突音）</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>4. ステージクリア（WAV のクリア音に重ねる低音）</h2>
+    <p class="desc">ステージやミッションをクリアしたときに、WAV のクリア音とコイン音に重ねる低い「ドン」。</p>
+    <div class="row">
+      <button class="new" id="clNew">新</button>
+      <button class="old" id="clOld">旧</button>
+    </div>
+  </section>
+
+  <script type="module" src="/src/sfx-lab.ts"></script>
+</body>
+</html>

@@ -37,6 +37,8 @@ import { cssColor, zoneColor } from './zone';
 const save = loadSave();
 // 途中でページを閉じたミッションは取りやめにする
 save.missions.active = null;
+// 自動合成は解放したときオフにしておく（まだ解放していないセーブは、前の既定値のオンを戻す）
+if (!rowDone(save, 4)) save.addons.autoMerge.on = false;
 syncPrestige(save);
 // BACKGROUND TASK: ゲームを閉じている間もアップデートが進む
 if (hasAch(save, ACH.backgroundTask) && save.sing.lastSeen > 0) {

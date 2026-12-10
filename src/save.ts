@@ -109,7 +109,7 @@ export interface AddonState {
 }
 
 export function newAddonState(): AddonState {
-  return { unlocked: false, items: [], equipped: Array(START_SLOTS).fill(null), fragments: 0, nextUid: 1, glow: false, valuesVersion: ADDON_VALUES_VERSION, capacity: INVENTORY_CAP, autoMerge: { on: true, upTo: 2 }, discovered: [] };
+  return { unlocked: false, items: [], equipped: Array(START_SLOTS).fill(null), fragments: 0, nextUid: 1, glow: false, valuesVersion: ADDON_VALUES_VERSION, capacity: INVENTORY_CAP, autoMerge: { on: false, upTo: 2 }, discovered: [] };
 }
 
 export function newSave(): SaveData {

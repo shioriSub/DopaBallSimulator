@@ -1,9 +1,11 @@
 /**
  * 効果音。
- * - 頻繁に鳴る衝突音は Web Audio API で合成する（軽く、音程を細かく変えられる）
- * - 見せ場の音（層の破壊、クリア、警報など）は lumina-sfx で作った WAV を使う
+ * - 合成音（衝突・層の破壊・低い衝撃・失敗）は sfx-synth.ts で Web Audio API から作る
+ *   （音響コンセプト「データの結晶」。sfx-lab.html で試聴できる）
+ * - クリア・コイン・購入・警報の音は lumina-sfx で作った WAV を使う（層の破壊の WAV は、戻せるように読み込みだけ残す）
  * ブラウザの制限により、最初のタップ（クリック）の後から鳴らせる。
  */
+import { createMaster, createSynthOut, HitDensity, playBreak, playFail, playHit, playImpact, type SynthOut } from './sfx-synth';
 
 type SampleName = 'breach' | 'clear' | 'alarm' | 'coin' | 'buy';
 
@@ -21,13 +23,16 @@ const HIT_INTERVAL = 0.045;
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private synth: SynthOut | null = null;
   private buffers = new Map<SampleName, AudioBuffer>();
   private alarmSrc: AudioBufferSourceNode | null = null;
   private alarmGain: GainNode | null = null;
   private pendingHits = 0;
   private pendingPitch = 0;
   private sinceHit = 0;
-  private noise: AudioBuffer | null = null;
+  private density = new HitDensity();
+  /** 層が壊れる頻度（終盤の連続破壊で余韻と残響を短くする） */
+  private breakDensity = new HitDensity();
   private volume = 0.7;
 
   get ready(): boolean {
@@ -44,19 +49,10 @@ export class Sfx {
     if (!Ctor) return;
     const ctx = new Ctor();
     this.ctx = ctx;
-    // 音割れを防ぐため、最後にコンプレッサーを通す
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.ratio.value = 6;
-    comp.connect(ctx.destination);
-    this.master = ctx.createGain();
-    this.master.gain.value = this.volume;
-    this.master.connect(comp);
-
-    const len = Math.floor(ctx.sampleRate * 0.4);
-    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = this.noise.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    // 音量 → まとめ役のコンプレッサー → リミッター（WAV と合成音で共通）
+    this.master = createMaster(ctx, this.volume);
+    // 合成音の出口（種類ごとの音量の上限・共通の残響）
+    this.synth = createSynthOut(ctx, this.master);
 
     await Promise.all(
       (Object.keys(SAMPLES) as SampleName[]).map(async (name) => {
@@ -86,68 +82,37 @@ export class Sfx {
   update(dt: number): void {
     this.sinceHit += dt;
     if (this.pendingHits > 0 && this.sinceHit >= HIT_INTERVAL) {
-      this.hitTick(this.pendingHits, this.pendingPitch);
+      // 衝突音。層が削れるほど音程が上がる（連鎖の高揚感）。
+      // 0.045 秒ごとに1回へまとめているので、同時に鳴る衝突音は最大でも7〜8個。
+      // 鳴る頻度が高いほど、余韻と残響を短くする（音量 0 のときは作らない）
+      if (this.synth && this.ctx && this.volume > 0.001) {
+        playHit(this.synth, this.pendingHits, this.pendingPitch, this.density.next(this.ctx.currentTime));
+      }
       this.pendingHits = 0;
       this.sinceHit = 0;
     }
   }
 
-  /** 衝突音。層が削れるほど音程が上がる（連鎖の高揚感） */
-  private hitTick(count: number, progress: number): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.master) return;
-    const t = ctx.currentTime;
-    const base = 330 * Math.pow(2, progress * 1.5);
-    const freq = base * (1 + (Math.random() - 0.5) * 0.04);
-    const vol = Math.min(0.32, 0.1 + Math.log10(count + 1) * 0.1);
-
-    const osc = ctx.createOscillator();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(freq * 1.6, t);
-    osc.frequency.exponentialRampToValueAtTime(freq, t + 0.03);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 2400 + progress * 2400;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
-    osc.connect(filter).connect(g).connect(this.master);
-    osc.start(t);
-    osc.stop(t + 0.08);
-  }
-
-  /** 層の破壊: lumina-sfx の崩壊音＋合成のデジタルノイズ（グリッチ） */
+  /**
+   * 層の破壊: 合成音（sfx-synth.ts の playBreak。2026-12-10 に WAV から試しに変更）。
+   * 衝突音を一瞬だけ下げて、破壊の音を前に出すところも playBreak の中で行う。
+   * WAV（audio/breach.wav）に戻すときは、ここを this.sample('breach', 0.8, 1 + Math.min(index, 18) * 0.025) と
+   * duckHits(this.synth, 0.3, 0.12) に戻す
+   */
   breach(index: number, big: boolean): void {
-    this.sample('breach', 0.8, 1 + Math.min(index, 18) * 0.025);
-    this.glitch(big ? 0.35 : 0.22);
-    if (big) this.sub(0.5);
+    if (this.synth && this.ctx && this.volume > 0.001) {
+      playBreak(this.synth, index, big, this.breakDensity.next(this.ctx.currentTime));
+    }
   }
 
   clear(): void {
     this.sample('clear', 0.9, 1);
     this.sample('coin', 0.6, 1.25, 0.25);
-    this.sub(0.7);
+    if (this.synth) playImpact(this.synth, 1);
   }
 
   fail(): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.master) return;
-    const t = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(420, t);
-    osc.frequency.exponentialRampToValueAtTime(60, t + 0.9);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 1200;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.28, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 1);
-    osc.connect(filter).connect(g).connect(this.master);
-    osc.start(t);
-    osc.stop(t + 1.05);
-    this.glitch(0.4);
+    if (this.synth) playFail(this.synth);
   }
 
   buy(): void {
@@ -191,43 +156,5 @@ export class Sfx {
     g.gain.value = vol;
     src.connect(g).connect(this.master);
     src.start(ctx.currentTime + delay);
-  }
-
-  /** 短く刻んだノイズで「グリッチ」音を作る */
-  private glitch(vol: number): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.master || !this.noise) return;
-    const t = ctx.currentTime;
-    for (let i = 0; i < 4; i++) {
-      const src = ctx.createBufferSource();
-      src.buffer = this.noise;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 800 + Math.random() * 5000;
-      bp.Q.value = 6;
-      const g = ctx.createGain();
-      const start = t + i * 0.035 + Math.random() * 0.01;
-      g.gain.setValueAtTime(vol, start);
-      g.gain.exponentialRampToValueAtTime(0.001, start + 0.03);
-      src.connect(bp).connect(g).connect(this.master);
-      src.start(start, Math.random() * 0.3, 0.04);
-    }
-  }
-
-  /** 低音の「ドン」 */
-  private sub(vol: number): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.master) return;
-    const t = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, t);
-    osc.frequency.exponentialRampToValueAtTime(38, t + 0.35);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
-    osc.connect(g).connect(this.master);
-    osc.start(t);
-    osc.stop(t + 0.5);
   }
 }
