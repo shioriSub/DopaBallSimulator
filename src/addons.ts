@@ -2,6 +2,7 @@
  * アドオン（装備）の定義・抽選・効果の計算。
  * 数値は docs/GAME_DESIGN.md の表に合わせる。
  */
+import { Decimal, type DecimalSource } from './big';
 import { formatBytes, formatNum } from './format';
 import { addMods, emptyMods, type ModKey, type Mods } from './mods';
 
@@ -91,8 +92,16 @@ export interface AddonDef {
   text(v: number): string;
   /** 状況によって効き方が変わるものの、今の効力（説明のうしろに付ける） */
   now?(v: number, ctx: EffectContext): string;
+  /** + のときだけ主効果の中身が変わるもの（Daemon+） */
+  plusMain?: { key: ModKey; text(v: number): string; now?(v: number, ctx: EffectContext): string };
   /** アイコン（24×24 の SVG の中身） */
   icon: string;
+}
+
+/** 主効果の能力値と説明（+ で中身が変わるものは + の分） */
+export function mainEffect(id: AddonId, plus?: boolean): Pick<AddonDef, 'key' | 'text' | 'now'> {
+  const def = ADDON_BY_ID[id];
+  return plus && def.plusMain ? def.plusMain : def;
 }
 
 /** 今の効力を出すのに使う、プレイの状況 */
@@ -104,7 +113,7 @@ export interface EffectContext {
   /** 今選んでいる深度 */
   depth: number;
   /** 所持データ（Daemon） */
-  heldData: number;
+  heldData: DecimalSource;
 }
 
 const pct = (v: number) => {
@@ -286,7 +295,13 @@ export const ADDONS: AddonDef[] = [
   {
     id: 'daemon', name: 'Daemon', role: 'long', band: [91, 100], key: 'heldDataHitGain',
     values: [0.05, 0.08, 0.12, 0.18, 0.26], text: (v) => `所持データに応じて、衝突ごとの威力上昇 +（所持データの4乗根 × ${trim2(v)}）`,
-    now: (v, c) => `現在 +${formatNum(v * Math.pow(Math.max(0, c.heldData), 0.25))}（所持データ ${formatBytes(c.heldData)}）`,
+    now: (v, c) => `現在 +${formatNum(Decimal.max(0, c.heldData).pow(0.25).mul(v))}（所持データ ${formatBytes(c.heldData)}）`,
+    // Daemon+: 4乗根では深い深度で誤差になるため、平方根にする（2026-12-10。一度は所持データに比例させたが強すぎた）
+    plusMain: {
+      key: 'heldDataHitGainSqrt',
+      text: (v) => `所持データに応じて、衝突ごとの威力上昇 +（所持データの平方根 × ${trim2(v)}）`,
+      now: (v, c) => `現在 +${formatNum(Decimal.max(0, c.heldData).sqrt().mul(v))}（所持データ ${formatBytes(c.heldData)}）`,
+    },
     icon: '<circle cx="12" cy="9" r="6"/><path d="M7 4L5 1M17 4l2-3"/><path d="M9 9h.01M15 9h.01"/><path d="M8 18l4 4 4-4M12 15v7"/>',
   },
   {
@@ -411,12 +426,6 @@ export const PLUS_BONUS: Partial<Record<AddonId, PlusBonusDef>> = {
   persistence: {
     values: [3.0, 4.5, 6.5, 9.0, 13.0], mods: (v) => ({ revivePowerPct: v }),
     text: (v) => `ゲージが戻ったあと、そのステージの間ボール威力 +${pct(v)}`,
-  },
-  // Daemon+: 4乗根では深い深度で誤差になるため、所持データにそのまま比例する分を足す（2026-12-10）
-  // 所持データがボール威力の約100倍のとき、EPIC+ で1回の衝突ごとに威力の約0.5%ずつ上がる
-  daemon: {
-    values: [2e-5, 3e-5, 5e-5, 8e-5, 1.2e-4], mods: (v) => ({ heldDataHitGainLin: v }),
-    text: (v) => `衝突ごとの威力上昇 +（所持データの ${pctFine(v)}）`,
   },
   typosquatting: {
     values: [1e-6, 1.5e-6, 2.5e-6, 4e-6, 6e-6], mods: (v) => ({ hitKeyPct: v }),
@@ -620,7 +629,8 @@ const def0 = (item: AddonItem) => ADDON_BY_ID[item.id];
 export function itemMods(item: AddonItem, copy = false): Partial<Mods> {
   const m = emptyMods();
   const def = ADDON_BY_ID[item.id];
-  if (def.key) m[def.key] += item.main * minerGrowth(item);
+  const key = mainEffect(item.id, item.plus).key;
+  if (key) m[key] += item.main * minerGrowth(item);
   if (def.penalty && !copy) addMods(m, def.penalty);
   for (const x of item.extras) addMods(m, EXTRA_BY_ID[x.id].mods(x.v * perks.extraMult));
   const bv = plusBonusValue(item);
@@ -641,7 +651,7 @@ export function itemLines(item: AddonItem, ctx?: EffectContext): string[] {
   const g = minerGrowth(item);
   const grow = item.id === 'miner' && item.plus
     ? `［現在 ×${trim2(g)}：${def0(item).text(item.main * g)}（続けて ${formatLeft(item.worn ?? 0)} 装備）］` : '';
-  const main = line(ADDON_BY_ID[item.id], item.main) + (bv !== null ? ` ・ ${PLUS_BONUS[item.id]!.text(bv)}` : '') + bp + grow;
+  const main = line(mainEffect(item.id, item.plus), item.main) + (bv !== null ? ` ・ ${PLUS_BONUS[item.id]!.text(bv)}` : '') + bp + grow;
   return [main, ...item.extras.map((x) => line(EXTRA_BY_ID[x.id], x.v * perks.extraMult))];
 }
 

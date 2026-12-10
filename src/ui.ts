@@ -4,6 +4,7 @@
 import { ACHIEVEMENTS, ROWS, rowDone } from './achievements';
 import { BASE_DROP_RATE, BASE_PERKS, perks } from './addons';
 import { BASE_TRACE_SECONDS } from './config';
+import { Decimal } from './big';
 import { formatBytes, formatNum } from './format';
 import { currentStats, modsOf } from './inventory';
 import { pfx } from './pfx';
@@ -167,7 +168,7 @@ export class Ui {
     setText(this.el.hudBalls, formatNum(sim.balls.length));
     setText(this.el.menuBalls, balls);
     // 衝突で全てのボールの威力が上がっていく様子を見せる
-    setText(this.el.menuPower, formatNum(Math.floor(sim.hitPower)));
+    setText(this.el.menuPower, formatNum(sim.hitPower.floor()));
   }
 
   /** 強化一覧などの更新（数回/秒で十分） */
@@ -417,8 +418,8 @@ export class Ui {
       return list.join(' ・ ');
     };
     const rows: [string, string, string][] = [
-      ['ボール威力', formatNum(applyPowerExp(applyPowerExp(st.power * st.powerMult * st.finalPowerMult, st.powerExp), st.damageExp)), parts(`強化 ${formatNum(up('power'))}`, 'powerPct', total.perDepthPowerPct * s.maxDepth) + (payloadPct ? ` ・ クリアしたミッション ${missionLevels} レベル分 +${p(payloadPct)}` : '') + times(px.power) + (st.powerExp !== 1 ? ` ・ 最後に ${Math.round(st.powerExp * 1000) / 1000} 乗` : '') + (st.damageExp !== 1 ? ` ・ ENTROPY: クリティカルなどをかけたあとのダメージを ${st.damageExp} 乗` : '')],
-      ['衝突ごとの威力上昇', `+${formatNum(st.hitGain)}`, parts(`強化 +${formatNum(up('hitGain'))}${daemonGain ? ` ・ 所持データ +${formatNum(daemonGain)}` : ''}`, 'hitGainPct') + (total.hitGainFlat ? ` ・ 代償 ${formatNum(total.hitGainFlat)}` : '') + (total.hitGainCutPct ? ` ・ 代償 -${p(total.hitGainCutPct)}（最後にかける）` : '') + times(px.hitGain)],
+      ['ボール威力', formatNum(applyPowerExp(applyPowerExp(new Decimal(st.power * st.powerMult).mul(st.finalPowerMult), st.powerExp), st.damageExp)), parts(`強化 ${formatNum(up('power'))}`, 'powerPct', total.perDepthPowerPct * s.maxDepth) + (payloadPct ? ` ・ クリアしたミッション ${missionLevels} レベル分 +${p(payloadPct)}` : '') + times(px.power) + (st.powerExp !== 1 ? ` ・ 最後に ${Math.round(st.powerExp * 1000) / 1000} 乗` : '') + (st.damageExp !== 1 ? ` ・ ENTROPY: クリティカルなどをかけたあとのダメージを ${st.damageExp} 乗` : '')],
+      ['衝突ごとの威力上昇', `+${formatNum(st.hitGain)}`, parts(`強化 +${formatNum(up('hitGain'))}${daemonGain.gt(0) ? ` ・ 所持データ +${formatNum(daemonGain)}` : ''}`, 'hitGainPct') + (total.hitGainFlat ? ` ・ 代償 ${formatNum(total.hitGainFlat)}` : '') + (total.hitGainCutPct ? ` ・ 代償 -${p(total.hitGainCutPct)}（最後にかける）` : '') + times(px.hitGain)],
       ['開始時のボール', `${st.startBalls} 個`, parts(`強化 ${up('startBalls')} 個`, 'startBallsPct') + times(px.startBalls * px.balls) + (px.startBallsAdd ? ` ・ QUARANTINE +${px.startBallsAdd} 個` : '') + (px.compress ? ` ・ 圧縮 ×${Math.pow(0.1, px.compress).toPrecision(1)}` : '')],
       ['増殖数', `+${st.split} 個${st.replicatorPct ? ` ＋ ボール数の ${p(st.replicatorPct)}` : ''}`, `強化 +${up('split')} 個${addon.splitAdd ? ` ・ アドオン +${Math.round(addon.splitAdd)} 個` : ''}${mission.splitAdd ? ` ・ ミッション +${mission.splitAdd} 個` : ''}${addon.replicatorPct ? ` ・ アドオン ${p(addon.replicatorPct)}` : ''}`],
       ['ボール速度', `×${st.speed.toFixed(2)}`, parts(`強化 ×${up('speed').toFixed(2)}`, 'speedPct')],
@@ -512,6 +513,9 @@ export class Ui {
     toggle('画面の揺れ', '破壊やクリアのときに画面を揺らします', () => s.shake, (v) => (s.shake = v));
     toggle('画面の光', '破壊やクリアのときに画面を光らせます', () => s.flash, (v) => (s.flash = v));
     toggle('実績以外の通知', 'アドオンの入手・合成・ミッションクリアなどの通知を出します（実績の通知はいつも出ます）', () => s.otherToasts, (v) => (s.otherToasts = v));
+    if (hasAch(this.save, ACH.backlog)) {
+      toggle('BACKLOG の自動クリア', '10分ごとに、一番上の未クリアの通常ミッションをクリアした状態にします（オフの間はタイマーも止まります）', () => s.backlogAuto, (v) => (s.backlogAuto = v));
+    }
 
     const vol = document.createElement('div');
     vol.className = 'option';

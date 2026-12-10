@@ -66,6 +66,22 @@ const row11Reward = { reward: { powerPct: 0.1 }, rewardText: 'ボール威力 +1
 const best = (s: SaveData, id: 'entropy' | 'quarantine' | 'deadlock' | 'honeypot') => s.sing.best[id];
 const bestMax = (s: SaveData) => Math.max(best(s, 'entropy'), best(s, 'quarantine'), best(s, 'deadlock'), best(s, 'honeypot'));
 const bestSum = (s: SaveData) => best(s, 'entropy') + best(s, 'quarantine') + best(s, 'deadlock') + best(s, 'honeypot');
+const SM_IDS = ['entropy', 'quarantine', 'deadlock', 'honeypot'] as const;
+const bestMin = (s: SaveData) => Math.min(...SM_IDS.map((id) => best(s, id)));
+/** SUPERINTELLIGENCE: すべてのシンギュラリティミッションで到達する深度 */
+export const SUPER_DEPTH = 160;
+/** MILLENNIUM: 到達する深度 */
+export const MILLENNIUM_DEPTH = 1000;
+/** HEAT DEATH: ENTROPY 中のボールの威力（log10。1e35） */
+export const HEAT_DEATH_LOG = 35;
+/** OVERPRODUCTION: 1つのステージで出す過剰複製の数（100K） */
+export const OVERPRODUCTION = 1e5;
+/** ZERO-DAY EXPLOIT: 装備する ZERO-DAY + の数 */
+export const ZERO_DAY_PLUS_COUNT = 5;
+/** 装備中の ZERO-DAY +（レア度4の + のアドオン）の数 */
+const equippedZeroDayPlus = (s: SaveData) =>
+  s.addons.equipped.filter((u) => s.addons.items.some((i) => i.uid === u && i.plus && i.rarity >= 4)).length;
+const formatCount = (n: number) => (n >= 1000 ? `${n / 1000}K` : String(n));
 /** シンギュラリティミッションの記録の実績 */
 /** シンギュラリティミッションの表示名（id は deadlock のまま、名前は STARVATION） */
 const SM_NAME = { entropy: 'ENTROPY', quarantine: 'QUARANTINE', deadlock: 'STARVATION', honeypot: 'HONEYPOT' } as const;
@@ -86,7 +102,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
   {
     id: 'kilobyte', row: 0, name: 'KILOBYTE', desc: 'データを累計 1 KB 獲得する', ...row1Reward,
-    check: (s) => s.stats.totalData >= 1000, progress: (s) => [s.stats.totalData, 1000],
+    check: (s) => s.stats.totalData.gte(1000), progress: (s) => [Math.min(1000, s.stats.totalData.toNumber()), 1000],
   },
   {
     id: 'tuned_up', row: 0, name: 'TUNED UP', desc: 'いずれかの強化を Lv.10 にする', ...row1Reward,
@@ -134,7 +150,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
   {
     id: 'gigabyte', row: 2, name: 'GIGABYTE', desc: 'データを累計 1 GB 獲得する', ...row3Reward,
-    check: (s) => s.stats.totalData >= GIGABYTE, progress: (s) => [s.stats.totalData, GIGABYTE],
+    check: (s) => s.stats.totalData.gte(GIGABYTE), progress: (s) => [Math.min(GIGABYTE, s.stats.totalData.toNumber()), GIGABYTE],
   },
   {
     id: 'collector', row: 2, name: 'COLLECTOR', desc: 'アドオンを累計50個入手する（ドロップ・合成・ミッション）', ...row3Reward,
@@ -177,7 +193,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
   {
     id: 'terabyte', row: 4, name: 'TERABYTE', desc: 'データを累計 1 TB 獲得する', ...row5Reward,
-    check: (s) => s.stats.totalData >= TERABYTE, progress: (s) => [s.stats.totalData, TERABYTE],
+    check: (s) => s.stats.totalData.gte(TERABYTE), progress: (s) => [Math.min(TERABYTE, s.stats.totalData.toNumber()), TERABYTE],
   },
   {
     id: 'seventy', row: 4, name: 'SEVENTY', desc: '深度70に到達する', ...row5Reward,
@@ -234,7 +250,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
   {
     id: 'petabyte', row: 7, name: 'PETABYTE', desc: 'データを累計 100 PB 獲得する', ...row8Reward,
-    check: (s) => s.stats.totalData >= PETABYTE_100, progress: (s) => [s.stats.totalData, PETABYTE_100],
+    check: (s) => s.stats.totalData.gte(PETABYTE_100), progress: (s) => [Math.min(PETABYTE_100, s.stats.totalData.toNumber()), PETABYTE_100],
   },
   {
     id: 'master_compiler', row: 7, name: 'MASTER COMPILER', desc: 'アドオンを累計50回合成する（自動合成も含む）', ...row8Reward,
@@ -377,7 +393,13 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     rewardText: 'シンギュラリティの自動化（条件を満たしたらすぐシンギュラリティする）',
     check: (s) => s.stats.bestKeyGain >= MASTER_KEY_KEYS, progress: (s) => [Math.min(MASTER_KEY_KEYS, s.stats.bestKeyGain), MASTER_KEY_KEYS],
   },
-  smAch('superintelligence', 14, 'SUPERINTELLIGENCE', 'entropy', 160, 'ボール威力の指数 +0.1', { powerExpAdd: 0.1 }),
+  {
+    // 2026-12-10: ENTROPY だけから、4つすべてに変更（達成済みのセーブはそのまま）
+    id: 'superintelligence', row: 14, name: 'SUPERINTELLIGENCE', desc: `すべてのシンギュラリティミッションで深度${SUPER_DEPTH}に到達する`,
+    reward: { powerExpAdd: 0.1 }, rewardText: 'ボール威力の指数 +0.1',
+    check: (s) => bestMin(s) >= SUPER_DEPTH,
+    progress: (s) => [SM_IDS.filter((id) => best(s, id) >= SUPER_DEPTH).length, SM_IDS.length],
+  },
   {
     id: 'cicd', row: 14, name: 'CONTAINMENT BREACH', desc: 'QUARANTINE 中に、1つのステージで過剰複製を2K個出す', reward: {},
     rewardText: 'アップデートの自動化: 5秒以内にアップデートが終わるアドオンを、自動ですぐに + にする',
@@ -396,10 +418,25 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => s.maxDepth >= 501,
   },
   // 16行目: 最終局面（そろえるとアポカリプス）
-  smAch('absolute_zero', 15, 'ABSOLUTE ZERO', 'entropy', 300, 'ボール威力 ×1,000'),
-  smAch('solitude', 15, 'SOLITUDE', 'quarantine', 300, '衝突ごとの威力上昇 ×1,000'),
-  smAch('gridlock', 15, 'GRIDLOCK', 'deadlock', 300, '獲得データ量 ×1,000'),
-  smAch('maelstrom', 15, 'MAELSTROM', 'honeypot', 300, '逆探知されるまでの時間 ×2'),
+  // 2026-12-10 に条件を変更（id はセーブに残るのでそのまま。達成済みのセーブはそのまま）
+  {
+    id: 'absolute_zero', row: 15, name: 'MILLENNIUM', desc: `深度${MILLENNIUM_DEPTH}に到達する`, reward: {}, rewardText: 'ボール威力 ×1,000',
+    check: (s) => s.maxDepth >= MILLENNIUM_DEPTH, progress: (s) => [Math.min(MILLENNIUM_DEPTH, s.maxDepth), MILLENNIUM_DEPTH],
+  },
+  {
+    // ボールの威力は、すべての倍率と指数をかけたあとの値（画面上部の「威力」と同じ）
+    id: 'solitude', row: 15, name: 'HEAT DEATH', desc: 'ENTROPY 中に、ボールの威力を 1e35 にする', reward: {}, rewardText: '衝突ごとの威力上昇 ×1,000',
+    check: (s) => s.stats.entropyPowerLog >= HEAT_DEATH_LOG,
+  },
+  {
+    id: 'gridlock', row: 15, name: 'OVERPRODUCTION', desc: `1つのステージで過剰複製を${formatCount(OVERPRODUCTION)}個出す`, reward: {}, rewardText: '獲得データ量 ×1,000',
+    check: (s) => s.stats.maxOverflow >= OVERPRODUCTION, progress: (s) => [Math.min(OVERPRODUCTION, s.stats.maxOverflow), OVERPRODUCTION],
+  },
+  {
+    id: 'maelstrom', row: 15, name: 'ZERO-DAY EXPLOIT', desc: `アップデート済みの ZERO-DAY のアドオン（ZERO-DAY +）を${ZERO_DAY_PLUS_COUNT}つ装備する`, reward: {},
+    rewardText: 'アップデートに必要なパッチの数が半分になる',
+    check: (s) => equippedZeroDayPlus(s) >= ZERO_DAY_PLUS_COUNT, progress: (s) => [equippedZeroDayPlus(s), ZERO_DAY_PLUS_COUNT],
+  },
   {
     id: 'the_end', row: 15, name: 'THE END', desc: 'ほかのすべての実績を集める', reward: {}, rewardText: 'ボール威力 ×1,000,000',
     check: (s) => ACHIEVEMENTS.every((a) => a.id === 'the_end' || s.achievements.includes(a.id)),

@@ -8,7 +8,7 @@ import { PMISSIONS } from './prestige';
 import type { SaveData } from './save';
 import {
   ACH, AUTOMATON_PM_COST, canPressToken, canSingularity, computeTotal, freeCompute, freeTokens, hasAch, PROMPT_BY_ID, PROMPT_ROWS, promptCost,
-  PROMPTS, promptsUnlocked, SING_KEYS, singBlocker, TOKEN_BUTTONS, tokenNeed, type PromptId,
+  PROMPTS, promptsUnlocked, SING_KEYS, singBlocker, TOKEN_BUTTONS, tokenNeedBig, type PromptId,
 } from './singularity';
 
 export interface SingularityHandlers {
@@ -81,10 +81,10 @@ export class SingularityPanel {
     if (hasAch(s, ACH.recursion)) html += this.switchRow('シンギュラリティの自動化', '条件を満たしたらすぐにシンギュラリティします', 'auto-sing', sg.autoSing);
     if (sg.count >= 1) {
       const rows = TOKEN_BUTTONS.map((b, i) => {
-        const need = tokenNeed(s, i);
+        const need = tokenNeedBig(s, i);
         const have = b.have(s);
         const fmt = i === 0 ? formatBytes : formatNum;
-        const label = i === 0 ? `データを ${fmt(need)} 持っている` : i === 1 ? `キーを ${fmt(need)} 個持っている` : `シンギュラリティを ${need} 回する`;
+        const label = i === 0 ? `データを ${fmt(need)} 持っている` : i === 1 ? `キーを ${fmt(need)} 個持っている` : `シンギュラリティを ${need.toNumber()} 回する`;
         return `<div class="token-card">
             <div><b>${b.name}</b><small>${label}</small><small>今 ${fmt(have)}・このボタンで ${sg.tokenPress[i]} 個</small></div>
             <button class="mini-btn" data-token="${i}" ${canPressToken(s, i) ? '' : 'disabled'}>手に入れる</button>
@@ -112,7 +112,7 @@ export class SingularityPanel {
         const afford = !on && freeTokens(s) >= cost;
         return `<button class="pnode prompt ${on ? 'owned' : afford ? 'open afford' : 'open'}" data-prompt="${p.id}" ${on ? 'disabled' : ''}>
             <div class="pn-name">${p.name}<small> ${p.sub}</small></div>
-            <div class="pn-desc">${p.desc}</div>
+            <div class="pn-desc">${p.desc}${p.now ? `（${p.now(s)}）` : ''}</div>
             <div class="pn-foot"><span>${on ? '割り当て中' : ''}</span><b>${on ? '' : `${cost} トークン`}</b></div>
           </button>`;
       }).join('');

@@ -2,6 +2,7 @@
  * セーブデータ。ブラウザの localStorage に保存する。
  * 保存できない環境（プライベートウィンドウなど）でも、ゲーム自体は動くようにする。
  */
+import { Decimal, toBig, ZERO } from './big';
 import { ADDON_VALUES_VERSION, INVENTORY_CAP, migrateItems, START_SLOTS, type AddonId, type AddonItem } from './addons';
 import { newMissionState, type MissionState } from './missions';
 import { newPrestigeState, type PrestigeState } from './prestige';
@@ -19,6 +20,8 @@ export interface Settings {
   flash: boolean;
   /** 実績以外の通知（アドオンの入手・合成・ミッションクリアなど）を出すか */
   otherToasts: boolean;
+  /** 実績 BACKLOG の報酬（10分ごとに通常ミッションを自動でクリア）を使うか */
+  backlogAuto: boolean;
   /** 確認メッセージを出すか（オプションの下のほうでまとめて切り替える） */
   /** LEGENDARY 以上のアドオンを分解するとき */
   warnDismantle: boolean;
@@ -42,13 +45,14 @@ export interface SaveData {
   version: 1;
   /** プレステージスキルを1回だけリセットした版（SKILL_RESET_VERSION） */
   skillReset: number;
-  data: number;
+  /** 所持データ（大きな数。セーブには文字列で入る） */
+  data: Decimal;
   depth: number;
   maxDepth: number;
   levels: Levels;
   settings: Settings;
   stats: {
-    totalData: number; layersBroken: number; clears: number; addonDrops: number; merges: number; crits: number;
+    totalData: Decimal; layersBroken: number; clears: number; addonDrops: number; merges: number; crits: number;
     /** 手に入れたアドオンの数（ドロップ・合成・ミッションの報酬） */
     addonsGot: number;
     /** 手に入れたアドオンの最も高いレア度（-1 = まだない） */
@@ -75,6 +79,8 @@ export interface SaveData {
     quarantineOverflow: number;
     /** 今の周回で、シンギュラリティミッション中に自力で初めてクリアした通常ミッションのレベルの数（MANUAL OVERRIDE。プレステージなどで0に戻る） */
     smRunClears: number;
+    /** ENTROPY 中のボールの威力（すべての倍率と指数をかけたあと）の最大値の log10（HEAT DEATH） */
+    entropyPowerLog: number;
   };
   /** 達成した実績の id */
   achievements: string[];
@@ -118,12 +124,12 @@ export function newSave(): SaveData {
   return {
     version: 1,
     skillReset: SKILL_RESET_VERSION,
-    data: 0,
+    data: ZERO,
     depth: 1,
     maxDepth: 1,
     levels: emptyLevels(),
-    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, otherToasts: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
-    stats: { totalData: 0, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0, bestKeyGain: 0, autopilot: false, smNodes: 0, smMissionClears: 0, bestPlusRarity: -1, quarantineOverflow: 0, smRunClears: 0 },
+    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, otherToasts: true, backlogAuto: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
+    stats: { totalData: ZERO, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0, bestKeyGain: 0, autopilot: false, smNodes: 0, smMissionClears: 0, bestPlusRarity: -1, quarantineOverflow: 0, smRunClears: 0, entropyPowerLog: 0 },
     achievements: [],
     addons: newAddonState(),
     missionsUnlocked: false,
@@ -157,6 +163,11 @@ export function loadSave(): SaveData {
       version: 1,
       skillReset: SKILL_RESET_VERSION,
     };
+    // 大きな数は文字列で保存している（前の版は number。∞ は null になっていたので 0 に戻す）
+    // null は number のころに ∞ だったもの: number の上限（約 1.8e308）として読み込む
+    const fromOld = (v: unknown) => (v === null ? new Decimal(Number.MAX_VALUE) : toBig(v));
+    save.data = fromOld(parsed.data);
+    save.stats.totalData = fromOld(parsed.stats?.totalData);
     // 調整に合わせて、プレステージスキルを1回だけリセットする（キーは返さない）
     if ((parsed.skillReset ?? 0) < SKILL_RESET_VERSION) save.prestige.nodes = {};
     // アップデート枠に入っているアドオンも、持ち物と同じように新しい表に合わせる

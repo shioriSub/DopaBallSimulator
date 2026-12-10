@@ -7,7 +7,8 @@
  * - アップデート: アドオンにパッチを当てて、レア度が2段階下がった + のアドオンにする
  */
 import { ACHIEVEMENTS, rowDone, SCALING_LAW_MULT } from './achievements';
-import { ADDON_BY_ID, hasRoll, makeItem, PLUS_BONUS, ROLL_MAX, ROLL_MIN, valuesOf, type AddonId, type AddonItem, type Rarity } from './addons';
+import { D, Decimal, log10 } from './big';
+import { ADDON_BY_ID, hasRoll, mainEffect, makeItem, PLUS_BONUS, ROLL_MAX, ROLL_MIN, valuesOf, type AddonId, type AddonItem, type Rarity } from './addons';
 import { grantZeroDay, inventory } from './inventory';
 import { MISSIONS, recordClear, type MissionId } from './missions';
 import { emptyMods, type Mods } from './mods';
@@ -131,8 +132,14 @@ export function tokenNeed(save: SaveData, i: number): number {
   return TOKEN_BUTTONS[i].need(save.sing.tokenPress[i]);
 }
 
+/** 必要な量（データは 1.8e308 を超えることがあるので Decimal で計算する） */
+export function tokenNeedBig(save: SaveData, i: number): Decimal {
+  if (i === 0) return Decimal.pow(1000, save.sing.tokenPress[0]).mul(1e30);
+  return new Decimal(tokenNeed(save, i));
+}
+
 export function canPressToken(save: SaveData, i: number): boolean {
-  return save.sing.count >= 1 && TOKEN_BUTTONS[i].have(save) >= tokenNeed(save, i);
+  return save.sing.count >= 1 && D(TOKEN_BUTTONS[i].have(save)).gte(tokenNeedBig(save, i));
 }
 
 /** トークンを1つ手に入れる（データやキーは減らない） */
@@ -169,9 +176,17 @@ export interface PromptDef {
   name: string;
   sub: string;
   desc: string;
+  /** 今の効果（説明のうしろに付ける。状況で変わるものだけ） */
+  now?(save: SaveData): string;
 }
 
-export const PROMPT_ROWS = ['ノーマルプロンプト', 'プレステージプロンプト', 'シンギュラリティプロンプト'];
+/** PARALLELIZE: 1 + 累計データの桁数 × 0.1 */
+export const parallelizeMult = (save: SaveData) => 1 + 0.1 * Math.floor(Math.max(0, log10(save.stats.totalData)));
+/** SELF-IMPROVE: (1 + シンギュラリティ回数)³ */
+export const selfImproveMult = (save: SaveData) => Math.pow(1 + save.sing.count, 3);
+const fmtPromptMult = (v: number) => (v >= 1e6 ? v.toExponential(2).replace('e+', 'e') : String(Math.round(v * 100) / 100));
+
+export const PROMPT_ROWS =['ノーマルプロンプト', 'プレステージプロンプト', 'シンギュラリティプロンプト'];
 /** 行ごとの最初のコスト */
 export const PROMPT_BASE_COST = [1, 3, 5];
 /** 1つ割り当てるごとに、ほかの行のコストがこれだけ上がる */
@@ -180,13 +195,13 @@ export const PROMPT_COST_STEP = 2;
 export const PROMPTS: PromptDef[] = [
   { id: 'amplify', row: 0, name: 'AMPLIFY', sub: '増幅', desc: 'ボール威力 ×100' },
   { id: 'summarize', row: 0, name: 'SUMMARIZE', sub: '要約', desc: '獲得データ量 ×100' },
-  { id: 'parallelize', row: 0, name: 'PARALLELIZE', sub: '並列化', desc: '今までに手に入れたデータの累計の桁数1つごとに、初期ボール数・増殖数 +10%' },
+  { id: 'parallelize', row: 0, name: 'PARALLELIZE', sub: '並列化', desc: '今までに手に入れたデータの累計の桁数1つごとに、初期ボール数・増殖数 +10%', now: (s) => `今 ×${fmtPromptMult(parallelizeMult(s))}` },
   { id: 'finetune', row: 0, name: 'FINE-TUNE', sub: '微調整', desc: '強化「衝突ごとの威力上昇」で得られる値を2乗する（100以下のときは ×100。Daemon で足される分にはかからない）' },
   { id: 'distill', row: 1, name: 'DISTILL', sub: '蒸留', desc: 'もらえるキーが 1.5 乗' },
   { id: 'cot', row: 1, name: 'CHAIN OF THOUGHT', sub: '思考の連鎖', desc: 'クリティカルのダメージ倍率 ×3、ダブルクリティカル率 +20%' },
   { id: 'simulation', row: 1, name: 'SIMULATION', sub: 'シミュレーション', desc: '効果の計算に使うプレステージ回数が64倍になる（実績や表示の回数は変わらない）' },
   { id: 'batch', row: 1, name: 'BATCH', sub: 'バッチ処理', desc: 'アップデートの時間が半分になる（パッチを当てる速さ ×2）' },
-  { id: 'selfimprove', row: 2, name: 'SELF-IMPROVE', sub: '自己改善', desc: 'ボール威力 ×(1 + シンギュラリティ回数)³' },
+  { id: 'selfimprove', row: 2, name: 'SELF-IMPROVE', sub: '自己改善', desc: 'ボール威力 ×(1 + シンギュラリティ回数)³', now: (s) => `今 ×${fmtPromptMult(selfImproveMult(s))}` },
   { id: 'attention', row: 2, name: 'ATTENTION', sub: '注意機構', desc: 'プレステージスキルの4行目の効果が1.5倍になる' },
   { id: 'pruning', row: 2, name: 'PRUNING', sub: '剪定', desc: 'アップデートに必要なパッチの数 ÷ √(1 + プレステージ回数 ÷ 64)' },
   { id: 'deeplearning', row: 2, name: 'DEEP LEARNING', sub: '深層学習', desc: '深度が深いほど獲得データ量が増える（深度200まで ×(1 + 深度 ÷ 100)、その先は ×3 × 1.1^(深度 − 200)）' },
@@ -459,6 +474,8 @@ export function effPrestigeCount(save: SaveData): number {
 export function patchesFor(save: SaveData, id: AddonId): number {
   let n = basePatches(id);
   if (hasPrompt(save, 'pruning')) n /= Math.sqrt(1 + effPrestigeCount(save) / 64);
+  // ZERO-DAY EXPLOIT（id は maelstrom）: パッチの数が半分
+  if (hasAch(save, ACH.maelstrom)) n /= 2;
   return Math.max(1, Math.ceil(n - 1e-9));
 }
 
@@ -516,7 +533,7 @@ function rangeText(a: string, b: string): string {
  * レア度が2段階下がるので、追加効果は付かない
  */
 export function updatePreview(item: AddonItem): string[] {
-  const def = ADDON_BY_ID[item.id];
+  const def = mainEffect(item.id, true);
   const v = valuesOf(item.id, true)[item.rarity - 2];
   const lines = [hasRoll(item.id) ? rangeText(def.text(v * ROLL_MIN), def.text(v * ROLL_MAX)) : def.text(v)];
   // + だけの2つ目の効果
@@ -618,7 +635,7 @@ export interface SingMults {
   hitGainBase: number;
   balls: number;
   critMult: number;
-  /** 逆探知ゲージのたまる速さの倍率（MAELSTROM で 0.5） */
+  /** 逆探知ゲージのたまる速さの倍率 */
   trace: number;
   /** 初期ボール数に足す個数（QUARANTINE の効果） */
   startBallsAdd: number;
@@ -633,10 +650,10 @@ export function singMults(save: SaveData): SingMults {
   const r: SingMults = { power: 1, data: 1, hitGain: 1, hitGainBase: 1, balls: 1, critMult: 1, trace: 1, startBallsAdd: 0 };
   if (hasPrompt(save, 'amplify')) r.power *= 100;
   if (hasPrompt(save, 'summarize')) r.data *= 100;
-  if (hasPrompt(save, 'parallelize')) r.balls *= 1 + 0.1 * Math.floor(Math.log10(Math.max(1, save.stats.totalData)));
+  if (hasPrompt(save, 'parallelize')) r.balls *= parallelizeMult(save);
   if (hasPrompt(save, 'finetune')) r.hitGainBase *= 100;
   if (hasPrompt(save, 'cot')) r.critMult *= 3;
-  if (hasPrompt(save, 'selfimprove')) r.power *= Math.pow(1 + save.sing.count, 3);
+  if (hasPrompt(save, 'selfimprove')) r.power *= selfImproveMult(save);
   if (hasPrompt(save, 'deeplearning')) r.data *= deepLearningMult(save.depth);
   // シンギュラリティミッションの効果
   r.power *= Math.pow(1 + smDepth(save, 'entropy'), 2);
@@ -650,7 +667,6 @@ export function singMults(save: SaveData): SingMults {
   if (hasAch(save, ACH.absoluteZero)) r.power *= 1000;
   if (hasAch(save, ACH.solitude)) r.hitGain *= 1000;
   if (hasAch(save, ACH.gridlock)) r.data *= 1000;
-  if (hasAch(save, ACH.maelstrom)) r.trace *= 0.5;
   if (hasAch(save, ACH.theEnd)) r.power *= 1e6;
   return r;
 }

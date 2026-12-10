@@ -76,8 +76,8 @@ export interface Mods {
   bottomLayersPct: number;
   /** 所持データの4乗根 × この値を、衝突ごとの威力上昇（強化の値）に足す（Daemon） */
   heldDataHitGain: number;
-  /** 所持データ × この値を、衝突ごとの威力上昇（強化の値）に足す（Daemon+ の2つ目の効果） */
-  heldDataHitGainLin: number;
+  /** 所持データの平方根 × この値を、衝突ごとの威力上昇（強化の値）に足す（Daemon+） */
+  heldDataHitGainSqrt: number;
   /** プレステージでもらえるキー +%（実績9行目） */
   keyPct: number;
   /** ファイアウォールに衝突するたびに手に入る決まった量のデータ（獲得データ量の倍率はかからない） */
@@ -125,7 +125,7 @@ export function emptyMods(): Mods {
     critChainHits: 0, critDataPct: 0, splitAdd: 0, clearFragments: 0, noData: 0, startSharedHits: 0,
     overflowPct: 0, capHitGainPct: 0, capPowerPct: 0, capClearPct: 0, timePowerPct: 0,
     dropUpgrade: 0, doubleCrit: 0, halfHpDoubleCrit: 0, revivePowerPct: 0, hitKeyPct: 0, clearFxCut: 0, fastStart: 0,
-    startPowerPct: 0, reviveDrop: 0, shallowClearPct: 0, bottomLayersPct: 0, heldDataHitGain: 0, heldDataHitGainLin: 0, keyPct: 0, hitDataFlat: 0, overkill: 0, overflowHitGain: 0, speedPct: 0, traceRedPct: 0, tracePenaltyPct: 0,
+    startPowerPct: 0, reviveDrop: 0, shallowClearPct: 0, bottomLayersPct: 0, heldDataHitGain: 0, heldDataHitGainSqrt: 0, keyPct: 0, hitDataFlat: 0, overkill: 0, overflowHitGain: 0, speedPct: 0, traceRedPct: 0, tracePenaltyPct: 0,
     startBallsPct: 0, replicatorPct: 0, dataPct: 0, earlyDataPct: 0, clearPct: 0, bossClearPct: 0,
     ransomPct: 0, dropPt: 0, breakHeal: 0, hitDataPct: 0, failDataPct: 0,
   };

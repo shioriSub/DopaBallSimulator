@@ -10,6 +10,7 @@ import {
   BALL_R, BASE_TRACE_SECONDS, BOUNCE_HEIGHT, BOUNCE_PERIOD, COMPRESS_HIT_GAIN, COMPRESS_POWER, FIELD_W,
   LAYER_GAP, LAYER_TOP,
 } from './config';
+import { Decimal, ZERO } from './big';
 import { makeRng } from './rng';
 import { clearBonus, isBoss, layerCount, layerData, layerHp, QUARANTINE_LAYERS, quarantineLayerCount, traceSeconds } from './stage';
 import type { Gimmick, MissionStage } from './missions';
@@ -42,14 +43,19 @@ export interface Ball {
 
 export interface Layer {
   y: number;
-  hp: number;
-  max: number;
+  hp: Decimal;
+  max: Decimal;
+}
+
+/** 残りの耐久値の割合（0〜1。最大耐久値が 0 なら 0） */
+export function hpRatio(l: Layer): number {
+  return l.max.lte(0) ? 0 : l.hp.div(l.max).toNumber();
 }
 
 export interface BrokenLayer {
   index: number;
   y: number;
-  data: number;
+  data: Decimal;
 }
 
 /** 1回の step で起きたこと（描画と音で使う） */
@@ -65,9 +71,9 @@ export interface StepEvents {
   cleared: boolean;
   failed: boolean;
   /** このステップで手に入れたデータ */
-  data: number;
+  data: Decimal;
   /** クリアボーナス（cleared のときだけ） */
-  bonus: number;
+  bonus: Decimal;
 }
 
 export type StageState = 'running' | 'cleared' | 'failed';
@@ -85,11 +91,11 @@ export class StageSim {
   trace = 0;
   time = 0;
   /** 衝突で上がった威力。全てのボールで共有し、ステージごとにリセットする */
-  shared = 0;
+  shared: Decimal = ZERO;
   /** 上限を超えて威力に変換されたボールの数 */
   overflow = 0;
   /** このステージで手に入れたデータ（失敗時のボーナス計算に使う） */
-  stageData = 0;
+  stageData: Decimal = ZERO;
   state: StageState = 'running';
   /** ステージを始めたときの圧縮の段階（途中で変えても、ボールの数と同じく威力も次のステージから） */
   readonly compress: number;
@@ -103,8 +109,8 @@ export class StageSim {
       ...stats,
       compress: this.compress,
       finalPowerMult: stats.finalPowerMult * COMPRESS_POWER ** d,
-      hitGain: stats.hitGain * COMPRESS_HIT_GAIN ** d,
-      hitGainAtCap: stats.hitGainAtCap * COMPRESS_HIT_GAIN ** d,
+      hitGain: stats.hitGain.mul(COMPRESS_HIT_GAIN ** d),
+      hitGainAtCap: stats.hitGainAtCap.mul(COMPRESS_HIT_GAIN ** d),
     };
   }
   /** ミッションのステージなら、その設定 */
@@ -181,12 +187,14 @@ export class StageSim {
           vy: 0,
         });
     }
-    this.shared = this.hitGain * stats.startSharedHits;
+    this.shared = this.hitGain.mul(stats.startSharedHits);
   }
 
   /** 衝突ごとの威力上昇（ミッションで固定されることがある） */
-  get hitGain(): number {
-    return this.gimmick?.fixedHitGain ?? (this.atCap ? this.stats.hitGainAtCap : this.stats.hitGain);
+  get hitGain(): Decimal {
+    const fixed = this.gimmick?.fixedHitGain;
+    if (fixed !== undefined && fixed !== null) return new Decimal(fixed);
+    return this.atCap ? this.stats.hitGainAtCap : this.stats.hitGain;
   }
 
   /** ボールが上限に達しているか */
@@ -216,9 +224,9 @@ export class StageSim {
   }
 
   /** 今の1回あたりの威力（基本の威力 + 共有の上昇分）× 倍率 × 過剰複製の倍率（LOCKDOWN レベル5 ならさらに指数） */
-  get hitPower(): number {
-    const p = applyPowerExp((this.stats.power + this.shared) * this.powerMult * this.overflowMult * this.stats.finalPowerMult, this.stats.powerExp);
-    return applyPowerExp(p, this.stats.damageExp);
+  get hitPower(): Decimal {
+    const base = this.shared.add(this.stats.power).mul(this.powerMult * this.overflowMult).mul(this.stats.finalPowerMult);
+    return applyPowerExp(applyPowerExp(base, this.stats.powerExp), this.stats.damageExp);
   }
 
   /** データの倍率（ゲージ50%未満の間は上乗せがある） */
@@ -242,7 +250,7 @@ export class StageSim {
   }
 
   step(dt: number): StepEvents {
-    const ev: StepEvents = { hits: 0, crits: 0, doubleCrits: 0, hitXs: [], broken: [], cleared: false, failed: false, data: 0, bonus: 0 };
+    const ev: StepEvents = { hits: 0, crits: 0, doubleCrits: 0, hitXs: [], broken: [], cleared: false, failed: false, data: ZERO, bonus: ZERO };
     if (this.state !== 'running') return ev;
     this.time += dt;
     this.layerTime += dt;
@@ -255,16 +263,18 @@ export class StageSim {
     const st = this.stats;
     // 威力の倍率は1ステップの間は変わらないので、先にまとめておく
     // ボール威力の倍率（指数をかける前）と、層によるダメージの倍率（指数のあとにかける）
-    const mult = this.overflowMult * this.powerMult * st.finalPowerMult;
+    const mult = new Decimal(this.overflowMult * this.powerMult).mul(st.finalPowerMult);
     const layerMult = (this.cur < 3 ? st.topLayersMult : 1) * (this.cur >= this.layers.length - 3 ? st.bottomLayersMult : 1);
     const rand = this.rand;
-    // Typosquatting の決まった量は、獲得データ量の倍率をかけない
-    const hitData = (st.hitDataPct > 0 ? layerData(this.hpDepth) * st.hitDataPct * this.dataMult : 0) + st.hitDataFlat;
-    const critData = st.critDataPct > 0 ? layerData(this.hpDepth) * st.critDataPct * this.dataMult : 0;
     const maxVx = 150 * s;
     // TIME BOMB レベル3: 過剰複製のボールも当たったものとして、威力の上昇に過剰複製の倍率をかける
-    const hitGain = this.hitGain * (st.overflowHitGain ? this.overflowMult : 1);
+    const hitGain = st.overflowHitGain ? this.hitGain.mul(this.overflowMult) : this.hitGain;
+    const chainGain = st.critChainHits ? hitGain.mul(st.critChainHits) : ZERO;
     const nonCritMult = 1 - (this.mission?.gimmick.nonCritCut ?? 0);
+    const exp = st.powerExp;
+    const dExp = st.damageExp;
+    // 耐久値が半分を切ったか（層の最大耐久値はステップの間は変わらない）
+    const halfMax = layer ? layer.max.div(2) : ZERO;
     let vanished = false;
 
     for (const b of this.balls) {
@@ -279,29 +289,30 @@ export class StageSim {
         b.y = layer.y - BALL_R;
         b.vy = -v * (0.9 + 0.2 * rand());
         b.vx = clamp(b.vx + (rand() - 0.5) * 70 * s, -maxVx, maxVx);
-        let dmg = applyPowerExp((st.power + this.shared) * mult, st.powerExp) * layerMult;
-        const halfHp = layer.hp * 2 < layer.max;
+        // 小さい倍率（層・クリティカル）は number でまとめてから、最後に1回だけ Decimal にかける
+        let k = layerMult;
+        const base = applyPowerExp(this.shared.add(st.power).mul(mult), exp);
+        const halfHp = layer.hp.lt(halfMax);
         const crit = st.critChance + (halfHp ? st.halfHpCrit : 0);
         const dCrit = st.doubleCrit + (halfHp ? st.halfHpDoubleCrit : 0);
         if (crit > 0 && rand() < crit) {
-          dmg *= st.critMult;
+          k *= st.critMult;
           // ダブルクリティカル: クリティカル率とは別の確率で、もう一度倍率をかける
           if (dCrit > 0 && rand() < dCrit) {
-            dmg *= st.critMult;
+            k *= st.critMult;
             ev.doubleCrits++;
           }
-          this.shared += hitGain * st.critChainHits;
-          ev.data += critData;
+          if (st.critChainHits) this.shared = this.shared.add(chainGain);
           ev.crits++;
         } else if (nonCritMult !== 1) {
           // ENCRYPTION: クリティカル以外のダメージが減る
-          dmg *= nonCritMult;
+          k *= nonCritMult;
         }
+        const dmg = base.mul(k);
         // ENTROPY: クリティカルや層への倍率をかけたあとの、最終的なダメージに指数をかける
-        layer.hp -= applyPowerExp(dmg, st.damageExp);
+        layer.hp = layer.hp.sub(applyPowerExp(dmg, dExp));
         // どのボールが当たっても、全てのボールの威力が上がる
-        this.shared += hitGain;
-        ev.data += hitData;
+        this.shared = this.shared.add(hitGain);
         ev.hits++;
         if (ev.hitXs.length < MAX_HIT_SAMPLES) ev.hitXs.push(b.x);
         this.lastHitX = b.x;
@@ -316,14 +327,19 @@ export class StageSim {
       for (const b of this.balls) if (!b.vanish) this.balls[k++] = b;
       this.balls.length = k;
     }
+    // 衝突ごとのデータ（Typosquatting の決まった量は、獲得データ量の倍率をかけない）とクリティカルごとのデータ
+    if (ev.hits > 0 && (st.hitDataPct > 0 || st.hitDataFlat > 0)) {
+      const per = (st.hitDataPct > 0 ? layerData(this.hpDepth).mul(st.hitDataPct * this.dataMult) : ZERO).add(st.hitDataFlat);
+      ev.data = ev.data.add(per.mul(ev.hits));
+    }
+    if (ev.crits > 0 && st.critDataPct > 0) ev.data = ev.data.add(layerData(this.hpDepth).mul(st.critDataPct * this.dataMult * ev.crits));
 
-    if (layer && layer.hp <= 0) {
+    if (layer && layer.hp.lte(0)) {
       // 余ったダメージ（TIME BOMB の報酬で次の層に持ち越す）
-      const excess = -layer.hp;
-      layer.hp = 0;
-      // Typosquatting の固定データは倍率をかけない
-      const data = layerData(this.hpDepth) * this.layerDataMult * this.dataMult;
-      ev.data += data;
+      const excess = layer.hp.neg();
+      layer.hp = ZERO;
+      const data = layerData(this.hpDepth).mul(this.layerDataMult * this.dataMult);
+      ev.data = ev.data.add(data);
       if (st.breakHeal > 0) this.trace = Math.max(0, this.trace - st.breakHeal);
       ev.broken.push({ index: this.cur, y: layer.y, data });
       this.multiply();
@@ -331,7 +347,7 @@ export class StageSim {
       this.layerTime = 0;
       const next = this.layers[this.cur];
       // 負になってもよい（次のステップでその層も壊れ、さらに余りを持ち越す）
-      if (next && st.overkill && excess > 0) next.hp -= excess;
+      if (next && st.overkill && excess.gt(0)) next.hp = next.hp.sub(excess);
       if (this.cur >= this.layers.length) {
         this.state = 'cleared';
         ev.cleared = true;
@@ -340,9 +356,9 @@ export class StageSim {
           * (this.atCap ? 1 + st.capClearPct : 1)
           // Exfiltration: もうクリアした深度なら、さらに倍率をかける
           * (!this.mission && this.depth < st.maxDepth ? 1 + st.shallowClearPct : 1);
-        const base = this.mission ? layerData(this.hpDepth) * this.layers.length * this.layerDataMult : clearBonus(this.depth);
-        ev.bonus = base * this.dataMult * bonusMult;
-        ev.data += ev.bonus;
+        const base = this.mission ? layerData(this.hpDepth).mul(this.layers.length * this.layerDataMult) : clearBonus(this.depth);
+        ev.bonus = base.mul(this.dataMult * bonusMult);
+        ev.data = ev.data.add(ev.bonus);
       }
     }
 
@@ -367,12 +383,12 @@ export class StageSim {
         ev.failed = true;
       }
     }
-    this.stageData += ev.data;
+    if (ev.data.gt(0)) this.stageData = this.stageData.add(ev.data);
     if (ev.failed && st.failDataPct > 0) {
       // 失敗しても、そのステージで手に入れたデータの一部を上乗せする
-      const extra = this.stageData * st.failDataPct;
-      ev.data += extra;
-      this.stageData += extra;
+      const extra = this.stageData.mul(st.failDataPct);
+      ev.data = ev.data.add(extra);
+      this.stageData = this.stageData.add(extra);
     }
     return ev;
   }
@@ -391,7 +407,7 @@ export class StageSim {
       }
     }
     const layer = this.layers[this.cur];
-    if (g.regenPct && layer) layer.hp = Math.min(layer.max, layer.hp + layer.max * g.regenPct * dt);
+    if (g.regenPct && layer) layer.hp = Decimal.min(layer.max, layer.hp.add(layer.max.mul(g.regenPct * dt)));
   }
 
   /** 層を壊したときにボールを増やす。上限を超えた分は威力に変換する */

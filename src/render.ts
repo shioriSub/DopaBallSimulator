@@ -5,7 +5,7 @@
 import { Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { BALL_R, FIELD_H, FIELD_W, LAYER_THICK } from './config';
 import { formatNum } from './format';
-import type { StageSim } from './sim';
+import { hpRatio, type StageSim } from './sim';
 import { mixColor } from './zone';
 
 export interface FxSettings {
@@ -162,13 +162,13 @@ export class FieldRenderer {
       const t = this.layerText[i];
       const label = this.layerLabel[i];
       g.clear();
-      const visible = layer.hp > 0 && layer.y > this.camY - 60 && layer.y < this.camY + FIELD_H + 40;
+      const visible = layer.hp.gt(0) && layer.y > this.camY - 60 && layer.y < this.camY + FIELD_H + 40;
       g.visible = t.visible = label.visible = visible;
       if (!visible) return;
       const active = i === sim.cur;
       const hit = this.hitGlow[i];
       this.hitGlow[i] = hit * Math.pow(0.0005, dt);
-      const ratio = layer.hp / layer.max;
+      const ratio = hpRatio(layer);
       const y = layer.y;
       const a = active ? 1 : 0.45;
 
@@ -189,7 +189,7 @@ export class FieldRenderer {
         g.rect(0, y - 6, FIELD_W, 6).fill({ color: accent, alpha: 0.08 + hit * 0.25 });
       }
 
-      t.text = formatNum(Math.ceil(layer.hp));
+      t.text = formatNum(layer.hp.ceil());
       t.position.set(FIELD_W / 2, y + LAYER_THICK / 2 + 1);
       t.alpha = a;
       label.position.set(6, y + LAYER_THICK / 2 + 1);

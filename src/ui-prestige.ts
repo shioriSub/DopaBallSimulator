@@ -49,7 +49,7 @@ export class PrestigePanel {
       return `<button class="pnode ${state}${p.keys >= cost && open && !maxed ? ' afford' : ''}" data-node="${n.id}" ${open && !maxed ? '' : 'disabled'}
         style="grid-row:${n.row + 1};grid-column:${n.col + 1}">
         <div class="pn-name">${n.name}</div>
-        <div class="pn-desc">${open || lv > 0 ? n.desc(lv, attentionMult(s)) : '？？？'}</div>
+        <div class="pn-desc">${open || lv > 0 ? n.desc(lv, attentionMult(s)) + (n.now ? `（${n.now(s)}）` : '') : '？？？'}</div>
         <div class="pn-foot"><span>${lvText}</span><b>${open || lv > 0 ? costText : ''}</b></div>
       </button>`;
     }).join('');

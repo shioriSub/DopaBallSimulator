@@ -2,7 +2,7 @@
  * 図鑑のタブ。全アドオンを深度の順に並べ、一度でも手に入れたものは効果の表を見せる。
  * アップデートが解放されたら、上の小タブで「アップグレード済」（+ のアドオン）の表に切り替えられる。
  */
-import { ADDONS, bandText, itemName, PLUS_BONUS, RARITIES, RARITY_COLOR, ROLE_NAME, valuesOf, type AddonDef } from './addons';
+import { ADDONS, bandText, itemName, mainEffect, PLUS_BONUS, RARITIES, RARITY_COLOR, ROLE_NAME, valuesOf, type AddonDef } from './addons';
 import type { SaveData } from './save';
 import { updatesUnlocked } from './singularity';
 
@@ -13,7 +13,7 @@ let sub: CodexSub = 'normal';
 function valueRows(def: AddonDef, plus: boolean): string {
   const bonus = plus ? PLUS_BONUS[def.id] : undefined;
   return valuesOf(def.id, plus).map((v, r) => {
-    const text = def.text(v) + (bonus ? ` ・ ${bonus.text(bonus.values[r])}` : '');
+    const text = mainEffect(def.id, plus).text(v) + (bonus ? ` ・ ${bonus.text(bonus.values[r])}` : '');
     return `<tr><th style="color:${RARITY_COLOR[r]}">${RARITIES[r]}${plus ? '+' : ''}</th><td>${text}</td></tr>`;
   }).join('');
 }

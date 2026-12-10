@@ -3,6 +3,7 @@
  * 数値は試作用の仮のもの。
  */
 
+import { Decimal } from './big';
 import { BASE_TRACE_SECONDS } from './config';
 
 /** ボスステージで増えるファイアウォールの数 */
@@ -75,20 +76,39 @@ export function lateGrowth(depth: number): number {
  * 深度25までは伸び方が少しずつ加速し、深度26からは1深度ごとに一定の倍率で伸びる
  * （倍率は20階層ごとに少しだけ上がる）。
  */
-function hpScale(depth: number): number {
+const hpScaleCache = new Map<number, Decimal>();
+function hpScale(depth: number): Decimal {
+  const hit = hpScaleCache.get(depth);
+  if (hit) return hit;
   const d = Math.min(depth, HP_ACCEL_UNTIL) - 1;
   let scale = Math.pow(HP_GROWTH, d) * Math.exp(HP_ACCEL * d * d);
-  for (let k = HP_ACCEL_UNTIL + 1; k <= depth; k++) scale *= lateGrowth(k);
-  return scale;
+  // number で表せる間は number で計算し（今までと同じ値）、大きくなったら Decimal に切り替える
+  let big: Decimal | null = null;
+  for (let k = HP_ACCEL_UNTIL + 1; k <= depth; k++) {
+    if (big) big = big.mul(lateGrowth(k));
+    else {
+      scale *= lateGrowth(k);
+      if (scale > NUMBER_SAFE) big = new Decimal(scale);
+    }
+  }
+  const r = big ?? new Decimal(scale);
+  hpScaleCache.set(depth, r);
+  return r;
 }
+
+/** これより大きくなったら number をやめて Decimal で計算する */
+const NUMBER_SAFE = 1e250;
 
 /**
  * index 番目（0 が一番上）の層の耐久値。
  * 一番上の層 × (1 + 1枚ごとの増加割合 × index)
  */
-export function layerHp(depth: number, index: number, stepMult = 1, mult = 1): number {
+export function layerHp(depth: number, index: number, stepMult = 1, mult = 1): Decimal {
   // stepMult: ミッション LOCKDOWN で、1枚ごとの上がり幅を大きくする。mult: QUARANTINE
-  return Math.ceil(BASE_HP * hpScale(depth) * (1 + layerStep(depth) * stepMult * index) * mult);
+  const scale = hpScale(depth);
+  const k = BASE_HP * (1 + layerStep(depth) * stepMult * index) * mult;
+  if (scale.exponent < 290) return new Decimal(Math.ceil(scale.toNumber() * k));
+  return scale.mul(k).ceil();
 }
 
 /**
@@ -98,12 +118,14 @@ export function layerHp(depth: number, index: number, stepMult = 1, mult = 1): n
 export const DATA_ZONE_MULT = 3;
 
 /** 層を1枚壊したときに手に入るデータ（強化による倍率をかける前） */
-export function layerData(depth: number): number {
+export function layerData(depth: number): Decimal {
   const zone = Math.floor((depth - 1) / 20);
-  return Math.pow(DATA_GROWTH, depth - 1) * Math.pow(DATA_ZONE_MULT, zone);
+  const lg = (depth - 1) * Math.log10(DATA_GROWTH) + zone * Math.log10(DATA_ZONE_MULT);
+  if (lg < 290) return new Decimal(Math.pow(DATA_GROWTH, depth - 1) * Math.pow(DATA_ZONE_MULT, zone));
+  return Decimal.pow(DATA_GROWTH, depth - 1).mul(Decimal.pow(DATA_ZONE_MULT, zone));
 }
 
 /** ステージクリア時のボーナス（強化による倍率をかける前） */
-export function clearBonus(depth: number): number {
-  return layerData(depth) * layerCount(depth) * (isBoss(depth) ? 3 : 1);
+export function clearBonus(depth: number): Decimal {
+  return layerData(depth).mul(layerCount(depth) * (isBoss(depth) ? 3 : 1));
 }

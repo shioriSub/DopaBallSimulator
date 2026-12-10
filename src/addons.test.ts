@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Decimal } from './big';
 import { checkAchievements, rowDone } from './achievements';
 import { ADDONS, compareItems, EXTRA_BY_ID, INVENTORY_CAP, makeItem, migrateItems, poolFor, rollRarity } from './addons';
 import { SIM_HZ } from './config';
@@ -167,7 +168,7 @@ describe('深度41〜60のアドオン', () => {
     const a = run(0);
     const b = run(4);
     expect(a.crits).toBeGreaterThan(0);
-    expect(b.shared).toBeGreaterThan(a.shared + b.crits * b.hitGain * 3);
+    expect(b.shared.toNumber()).toBeGreaterThan(a.shared.toNumber() + b.crits * b.hitGain.toNumber() * 3);
   });
 });
 
@@ -207,7 +208,7 @@ describe('実績', () => {
     const save = newSave();
     save.maxDepth = 21;
     save.stats.layersBroken = 300;
-    save.stats.totalData = 5000;
+    save.stats.totalData = new Decimal(5000);
     save.levels.power = 12;
     expect(checkAchievements(save).length).toBe(5);
     expect(rowDone(save, 0)).toBe(true);

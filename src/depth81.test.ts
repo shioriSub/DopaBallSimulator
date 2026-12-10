@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { Decimal } from './big';
 import { checkAchievements, rowDone } from './achievements';
 import {
   ADDONS, blueprintLeft, compareItems, fragmentsFor, itemLines, itemMods, itemName, makeItem, migrateItems, perks, PLUS_BONUS, PLUS_EXTRA_MULT, PLUS_VALUES,
@@ -91,16 +92,16 @@ describe('深度81〜100のアドオン', () => {
   it('Exfiltration: クリア済みの深度だけクリアボーナスが増える', () => {
     const bonus = (depth: number) => {
       const sim = new StageSim(depth, stats({ shallowClearPct: 1 }, { ...emptyLevels(), power: 200 }, 50), 500, 1);
-      for (const l of sim.layers) l.hp = 1e-9;
+      for (const l of sim.layers) l.hp = new Decimal(1e-9);
       let b = 0;
-      for (let i = 0; i < SIM_HZ * 10 && sim.state === 'running'; i++) b += sim.step(1 / SIM_HZ).bonus;
+      for (let i = 0; i < SIM_HZ * 10 && sim.state === 'running'; i++) b += sim.step(1 / SIM_HZ).bonus.toNumber();
       return b;
     };
     const base = (depth: number) => {
       const sim = new StageSim(depth, stats({}, { ...emptyLevels(), power: 200 }, 50), 500, 1);
-      for (const l of sim.layers) l.hp = 1e-9;
+      for (const l of sim.layers) l.hp = new Decimal(1e-9);
       let b = 0;
-      for (let i = 0; i < SIM_HZ * 10 && sim.state === 'running'; i++) b += sim.step(1 / SIM_HZ).bonus;
+      for (let i = 0; i < SIM_HZ * 10 && sim.state === 'running'; i++) b += sim.step(1 / SIM_HZ).bonus.toNumber();
       return b;
     };
     expect(bonus(10) / base(10)).toBeCloseTo(2);
@@ -181,9 +182,9 @@ describe('深度81〜100のアドオン', () => {
     const item = newItem(save.addons, 'daemon', 0, makeRng(1), 1);
     addItem(save.addons, item);
     save.addons.equipped = [item.uid];
-    save.data = 0;
-    expect(currentStats(save).hitGain).toBe(0);
-    save.data = 1e12; // 4乗根は 1,000
+    save.data = new Decimal(0);
+    expect(currentStats(save).hitGain.toNumber()).toBe(0);
+    save.data = new Decimal(1e12); // 4乗根は 1,000
     expect(currentStats(save).hitGain).toBeCloseTo(0.05 * 1000);
     expect(buildStats(emptyLevels(), { ...emptyMods(), heldDataHitGain: 0.05, hitGainPct: 1 }, 1, 0, 1e12).hitGain).toBeCloseTo(100);
   });
@@ -196,13 +197,13 @@ describe('深度81〜100のアドオン', () => {
     const st = stats({ bottomLayersPct: 3 }, { ...emptyLevels(), power: 30 });
     const hit = (cur: number) => {
       const sim = new StageSim(95, st, 500, 1);
-      for (let i = 0; i < cur; i++) sim.layers[i].hp = 0;
+      for (let i = 0; i < cur; i++) sim.layers[i].hp = new Decimal(0);
       sim.cur = cur;
       // ボールを今の層のすぐ上に置く
       for (const b of sim.balls) b.y = sim.layers[cur].y - 40;
-      const before = sim.layers[cur].hp;
+      const before = sim.layers[cur].hp.toNumber();
       run(sim, 1);
-      return before - sim.layers[cur].hp;
+      return before - sim.layers[cur].hp.toNumber();
     };
     const n = new StageSim(95, st, 500, 1).layers.length;
     expect(hit(n - 3) / hit(0)).toBeGreaterThan(3.5);
@@ -216,7 +217,7 @@ describe('深度81〜100のアドオン', () => {
     let hits = 0;
     for (let i = 0; i < SIM_HZ * 5 && sim.state === 'running'; i++) {
       const ev = sim.step(1 / SIM_HZ);
-      data += ev.data;
+      data += ev.data.toNumber();
       hits += ev.hits;
     }
     expect(sim.cur).toBe(0);
@@ -224,7 +225,7 @@ describe('深度81〜100のアドオン', () => {
     expect(data).toBe(hits * 5000);
     const none = new StageSim(5, stats({ hitDataFlat: 5000, noData: 1 }, { ...emptyLevels(), power: 100 }), 500, 1);
     let d0 = 0;
-    for (let i = 0; i < SIM_HZ * 5 && none.state === 'running'; i++) d0 += none.step(1 / SIM_HZ).data;
+    for (let i = 0; i < SIM_HZ * 5 && none.state === 'running'; i++) d0 += none.step(1 / SIM_HZ).data.toNumber();
     expect(d0).toBe(0);
   });
 });
@@ -247,8 +248,8 @@ describe('深度81〜100のミッション', () => {
   });
   it('LOCKDOWN: 1枚ごとの耐久値の上がり幅が大きい', () => {
     const sim = new StageSim(81, stats({}), 500, 1, missionStage('lockdown', 4));
-    expect(sim.layers[5].max).toBe(layerHp(97, 5, 6));
-    expect(sim.layers[5].max).toBeGreaterThan(layerHp(97, 5));
+    expect(sim.layers[5].max).toEqual(layerHp(97, 5, 6));
+    expect(sim.layers[5].max.toNumber()).toBeGreaterThan(layerHp(97, 5).toNumber());
   });
   it('TIME BOMB の報酬: 過剰複製のボールにも衝突ごとの威力上昇がかかる', () => {
     const save = newSave();
@@ -262,7 +263,7 @@ describe('深度81〜100のミッション', () => {
       sim.balls.length = 1;
       sim.balls[0] = { x: 100, y: sim.layers[0].y, vx: 0, vy: 10 };
       sim.step(1 / SIM_HZ);
-      return sim.shared;
+      return sim.shared.toNumber();
     };
     expect(gain(0)).toBeGreaterThan(0);
     expect(gain(1)).toBeCloseTo(gain(0) * 4);
@@ -270,9 +271,9 @@ describe('深度81〜100のミッション', () => {
   it('TIME BOMB の報酬: 余ったダメージの持ち越し', () => {
     const sim = new StageSim(5, stats({ overkill: 1 }), 500, 1);
     noBalls(sim);
-    sim.layers[0].hp = -100;
+    sim.layers[0].hp = new Decimal(-100);
     sim.step(1 / SIM_HZ);
-    expect(sim.layers[1].hp).toBeCloseTo(sim.layers[1].max - 100);
+    expect(sim.layers[1].hp.toNumber()).toBeCloseTo(sim.layers[1].max.toNumber() - 100);
   });
   it('LOCKDOWN の報酬: アドオンまわりが変わる', () => {
     const save = newSave();
@@ -293,17 +294,17 @@ describe('深度81〜100のミッション', () => {
     const lv = { ...emptyLevels(), power: 200 };
     const a = new StageSim(95, stats({ powerExpAdd: 0.05 }, lv), 500, 1);
     const b = new StageSim(95, stats({}, lv), 500, 1);
-    expect(a.hitPower).toBeCloseTo(Math.pow(b.hitPower, 1.05));
+    expect(a.hitPower.toNumber()).toBeCloseTo(Math.pow(b.hitPower.toNumber(), 1.05));
     const hit = (sim: StageSim) => {
       sim.balls.length = 1;
       sim.balls[0] = { x: 100, y: sim.layers[0].y, vx: 0, vy: 10 };
-      const before = sim.layers[0].hp;
+      const before = sim.layers[0].hp.toNumber();
       sim.step(1 / SIM_HZ);
-      return before - sim.layers[0].hp;
+      return before - sim.layers[0].hp.toNumber();
     };
     const top = (extra: Partial<Mods>) => hit(new StageSim(95, stats({ topLayersPct: 1, ...extra }, lv), 500, 1));
-    expect(top({ powerExpAdd: 0.05 })).toBeCloseTo(Math.pow(b.hitPower, 1.05) * 2);
-    expect(top({})).toBeCloseTo(b.hitPower * 2);
+    expect(top({ powerExpAdd: 0.05 }) / (Math.pow(b.hitPower.toNumber(), 1.05) * 2)).toBeCloseTo(1, 6);
+    expect(top({})).toBeCloseTo(b.hitPower.toNumber() * 2);
   });
 });
 
@@ -318,7 +319,7 @@ describe('実績7行目・8行目と図鑑', () => {
   it('条件を満たすと行がそろう', () => {
     const save = newSave();
     save.maxDepth = 101;
-    save.stats = { ...save.stats, addonsGot: 500, doubleCrits: 10000, totalData: 1e17, merges: 100 };
+    save.stats = { ...save.stats, addonsGot: 500, doubleCrits: 10000, totalData: new Decimal(1e17), merges: 100 };
     save.missions.cleared = { packet: 5, repair: 5, rate: 5, bandwidth: 0, encryption: 0, timebomb: 1, lockdown: 1 };
     save.addons.discovered = ADDONS.map((a) => a.id);
     save.addons.fragments = 100;
@@ -440,7 +441,7 @@ describe('シンギュラリティミッションのステージ', () => {
     const firstHit = (critMultAdd: number) => {
       const sim = new StageSim(1, stats({ critChance: 1, critMultAdd }), 500, 7);
       for (let i = 0; i < SIM_HZ * 5; i++) {
-        if (sim.step(1 / SIM_HZ).hits > 0) return sim.layers[0].max - sim.layers[0].hp;
+        if (sim.step(1 / SIM_HZ).hits > 0) return sim.layers[0].max.sub(sim.layers[0].hp).toNumber();
       }
       return 0;
     };
@@ -452,12 +453,12 @@ describe('シンギュラリティミッションのステージ', () => {
       const a = new StageSim(depth, stats({}), 500, 1);
       const q = new StageSim(depth, stats({}), 500, 1, null, { quarantine: true, smHpDepth: 125 });
       expect(q.layerCount).toBe(depth % 20 === 0 ? 6 : 3);
-      q.layers.forEach((l, i) => expect(l.max).toBe(layerHp(depth + 125, i)));
+      q.layers.forEach((l, i) => expect(l.max).toEqual(layerHp(depth + 125, i)));
       // 層1枚のデータは本来の枚数分を割り振る
       const data = (s: StageSim) => {
-        for (const l of s.layers) l.hp = 1e-9;
+        for (const l of s.layers) l.hp = new Decimal(1e-9);
         let d = 0;
-        for (let i = 0; i < SIM_HZ * 10 && s.state === 'running'; i++) d += s.step(1 / SIM_HZ).data;
+        for (let i = 0; i < SIM_HZ * 10 && s.state === 'running'; i++) d += s.step(1 / SIM_HZ).data.toNumber();
         return d;
       };
       expect(data(q) / data(a)).toBeCloseTo(1, 5);
@@ -468,16 +469,16 @@ describe('シンギュラリティミッションのステージ', () => {
     const base = new StageSim(1, stats({}), 500, 1, ms);
     const sm = new StageSim(1, stats({}), 500, 1, ms, { smHpDepth: 100, hpDepthAdd: 50 });
     expect(sm.layerCount).toBe(base.layerCount);
-    sm.layers.forEach((l, i) => expect(l.max).toBe(layerHp(ms.hpDepth + 100, i)));
+    sm.layers.forEach((l, i) => expect(l.max).toEqual(layerHp(ms.hpDepth + 100, i)));
   });
   it('QUARANTINE では通常ミッションのステージも3枚。データの合計（クリアボーナスを含む）は同じ', () => {
     const ms = missionStage('encryption', 1);
     const run = (q: boolean) => {
       const sim = new StageSim(1, stats({}), 500, 1, ms, { quarantine: q, smHpDepth: 125 });
       const n = sim.layerCount;
-      for (const l of sim.layers) l.hp = 1e-9;
+      for (const l of sim.layers) l.hp = new Decimal(1e-9);
       let d = 0;
-      for (let i = 0; i < SIM_HZ * 10 && sim.state === 'running'; i++) d += sim.step(1 / SIM_HZ).data;
+      for (let i = 0; i < SIM_HZ * 10 && sim.state === 'running'; i++) d += sim.step(1 / SIM_HZ).data.toNumber();
       return { n, d };
     };
     const a = run(false);
@@ -493,7 +494,7 @@ describe('シンギュラリティミッションのステージ', () => {
     sim.stats = at(2);
     expect(sim.stats.compress).toBe(0);
     expect(sim.stats.finalPowerMult).toBeCloseTo(at(0).finalPowerMult);
-    expect(sim.stats.hitGain).toBeCloseTo(at(0).hitGain);
+    expect(sim.stats.hitGain.toNumber()).toBeCloseTo(at(0).hitGain.toNumber());
     const next = new StageSim(1, at(2), 500, 1);
     expect(next.stats.finalPowerMult).toBeCloseTo(900);
   });
@@ -507,7 +508,7 @@ describe('シンギュラリティミッションのステージ', () => {
     // 全て消えたステップで層が壊れても、増殖したボールは残る
     const one = new StageSim(1, stats({}), 500, 3, null, { ballVanish: true });
     one.balls.length = 1;
-    one.layers[0].hp = 1e-9;
+    one.layers[0].hp = new Decimal(1e-9);
     let ev = one.step(1 / SIM_HZ);
     for (let i = 0; i < SIM_HZ * 5 && ev.hits === 0; i++) ev = one.step(1 / SIM_HZ);
     expect(ev.broken.length).toBe(1);

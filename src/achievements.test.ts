@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { Decimal } from './big';
 import { ACHIEVEMENTS, checkAchievements } from './achievements';
-import { ADDON_BY_ID, ADDONS, compareItems, itemMods, PLUS_VALUES, type AddonItem } from './addons';
+import { ADDON_BY_ID, ADDONS, compareItems, itemLines, itemMods, PLUS_VALUES, type AddonItem } from './addons';
 import { emptyMods } from './mods';
 import { ACHIEVEMENT_KINDS } from './toast';
 import { heldDataHitGain } from './upgrades';
 import { MISSIONS, DIFFICULTIES } from './missions';
-import { resetRun } from './prestige';
-import { newSave } from './save';
+import { NODE_BY_ID, resetRun } from './prestige';
+import { patchesFor, PROMPTS } from './singularity';
+import { loadSave, newSave } from './save';
+import { SIM_HZ } from './config';
+import { formatBytes, formatNum } from './format';
+import { StageSim } from './sim';
+import { clearBonus, layerHp } from './stage';
+import { buildStats, costAt, emptyLevels, UPGRADE_BY_ID } from './upgrades';
 
 const byId = (id: string) => ACHIEVEMENTS.find((a) => a.id === id)!;
 
@@ -61,8 +68,48 @@ describe('実績の条件（2026-12-09 変更分）', () => {
     expect(byId('skill_script').check(s)).toBe(true);
   });
 
-  it('16行目（THE END 以外）は深度300', () => {
-    for (const id of ['absolute_zero', 'solitude', 'gridlock', 'maelstrom']) expect(byId(id).desc).toMatch(/で深度300に到達する$/);
+  it('SUPERINTELLIGENCE（2026-12-10）: すべてのシンギュラリティミッションで深度160', () => {
+    const s = sm();
+    s.sing.best = { entropy: 300, quarantine: 160, deadlock: 160, honeypot: 159 };
+    expect(byId('superintelligence').check(s)).toBe(false);
+    expect(byId('superintelligence').progress!(s)).toEqual([3, 4]);
+    s.sing.best.honeypot = 160;
+    expect(byId('superintelligence').check(s)).toBe(true);
+  });
+
+  it('16行目（2026-12-10）: 深度1000・ENTROPY 中の威力 1e35・過剰複製100K・ZERO-DAY + を5つ装備', () => {
+    const s = sm();
+    s.maxDepth = 999;
+    expect(byId('absolute_zero').check(s)).toBe(false);
+    s.maxDepth = 1000;
+    expect(byId('absolute_zero').check(s)).toBe(true);
+
+    expect(byId('solitude').desc).toBe('ENTROPY 中に、ボールの威力を 1e35 にする');
+    s.stats.entropyPowerLog = 34.9;
+    expect(byId('solitude').check(s)).toBe(false);
+    s.stats.entropyPowerLog = 35;
+    expect(byId('solitude').check(s)).toBe(true);
+
+    expect(byId('gridlock').desc).toBe('1つのステージで過剰複製を100K個出す');
+    s.stats.maxOverflow = 99999;
+    expect(byId('gridlock').check(s)).toBe(false);
+    s.stats.maxOverflow = 1e5;
+    expect(byId('gridlock').check(s)).toBe(true);
+
+    const mk = (uid: number, rarity: number, plus: boolean) => ({ uid, id: 'brute', rarity, main: 1, extras: [], plus } as unknown as AddonItem);
+    s.addons.items = [mk(1, 4, true), mk(2, 4, true), mk(3, 4, true), mk(4, 4, true), mk(5, 4, false), mk(6, 4, true)];
+    s.addons.equipped = [1, 2, 3, 4, 5];
+    expect(byId('maelstrom').check(s)).toBe(false);
+    expect(byId('maelstrom').progress!(s)).toEqual([4, 5]);
+    s.addons.equipped = [1, 2, 3, 4, 6];
+    expect(byId('maelstrom').check(s)).toBe(true);
+  });
+
+  it('ZERO-DAY EXPLOIT の報酬: アップデートに必要なパッチの数が半分（端数は切り上げ）', () => {
+    const s = sm();
+    const before = patchesFor(s, 'daemon');
+    s.achievements.push('maelstrom');
+    expect(patchesFor(s, 'daemon')).toBe(Math.ceil(before / 2));
   });
 
   it('LOADOUT は「自力で」', () => {
@@ -113,14 +160,34 @@ describe('実績の条件（2026-12-09 変更分）', () => {
 });
 
 describe('2026-12-10 の変更', () => {
-  it('Daemon+: 所持データに比例する分が衝突ごとの威力上昇に足される（Daemon には付かない）', () => {
+  it('Daemon+ は所持データの平方根、Daemon は4乗根（2026-12-10）', () => {
     const plus = { uid: 1, id: 'daemon', rarity: 2, main: PLUS_VALUES.daemon[2], extras: [], plus: true } as AddonItem;
     const normal = { uid: 2, id: 'daemon', rarity: 2, main: ADDON_BY_ID.daemon.values[2], extras: [] } as AddonItem;
-    expect(itemMods(plus).heldDataHitGainLin).toBeCloseTo(5e-5);
-    expect(itemMods(normal).heldDataHitGainLin ?? 0).toBe(0);
-    // 深度700の例: 所持データ 2e141 なら 1e137（4乗根の分は約 1.4e35 で誤差）
-    const gain = heldDataHitGain({ ...emptyMods(), ...itemMods(plus) }, 2e141);
-    expect(gain / 1e137).toBeCloseTo(1, 1);
+    expect(itemMods(plus).heldDataHitGainSqrt).toBeCloseTo(0.65);
+    expect(itemMods(plus).heldDataHitGain).toBe(0);
+    expect(itemMods(normal).heldDataHitGainSqrt).toBe(0);
+    expect(itemMods(normal).heldDataHitGain).toBeCloseTo(0.12);
+    expect(heldDataHitGain({ ...emptyMods(), ...itemMods(plus) }, 1e20).toNumber()).toBeCloseTo(0.65 * 1e10, -5);
+    expect(itemLines(plus)[0]).toContain('平方根 × 0.65');
+    expect(itemLines(normal)[0]).toContain('4乗根 × 0.12');
+  });
+
+  it('プレステージスキルとプロンプトの説明に今の倍率が付く', () => {
+    const s = newSave();
+    s.prestige.count = 3;
+    s.prestige.runLayers = 250;
+    s.data = new Decimal(12345);
+    s.sing.count = 2;
+    s.stats.totalData = new Decimal(1e30);
+    const now = (id: string) => NODE_BY_ID[id as keyof typeof NODE_BY_ID].now!(s);
+    expect(now('n11')).toBe('今 ×4');
+    expect(now('n13')).toBe('今 ×4');
+    expect(now('n23')).toBe('今 +80%');
+    expect(now('n32')).toBe('今 ×1.2');
+    expect(now('n31')).toMatch(/^今 ×/);
+    const pnow = (id: string) => PROMPTS.find((p) => p.id === id)!.now!(s);
+    expect(pnow('parallelize')).toBe('今 ×4');
+    expect(pnow('selfimprove')).toBe('今 ×27');
   });
 
   it('実績以外の通知をオフにすると、実績の通知だけ出る', () => {
@@ -130,6 +197,56 @@ describe('2026-12-10 の変更', () => {
     const allow = (kind: string) => s.settings.otherToasts || ACHIEVEMENT_KINDS.has(kind);
     for (const k of ['ACHIEVEMENT UNLOCKED', 'ROW COMPLETE', 'ADD-ON DROP', 'AUTO COMPILE', 'MISSION CLEAR']) if (allow(k)) shown.push(k);
     expect(shown).toEqual(['ACHIEVEMENT UNLOCKED', 'ROW COMPLETE']);
+  });
+});
+
+describe('∞ の先（break_infinity）', () => {
+  it('深度1170より深くても、耐久値・データ・強化の価格が ∞ にならない', () => {
+    // 深度1170では一番下の層が約 1e310（number だと ∞ になっていた）
+    expect(layerHp(1170, 21).gt(1e308)).toBe(true);
+    for (const d of [1200, 1500, 3000]) {
+      expect(Number.isFinite(layerHp(d, 0).log10())).toBe(true);
+      expect(layerHp(d, 0).gt(1e308)).toBe(true);
+      expect(Number.isFinite(clearBonus(d).log10())).toBe(true);
+    }
+    expect(layerHp(1501, 0).gt(layerHp(1500, 0))).toBe(true);
+    expect(costAt(UPGRADE_BY_ID.power, 10000).gt(1e308)).toBe(true);
+    expect(formatBytes(new Decimal('1.234e1234'))).toBe('1.23e1234 B');
+    expect(formatNum(new Decimal('9.999e500'))).toBe('1.00e501');
+  });
+
+  it('number で表せる間は、耐久値と価格の値は前と同じ', () => {
+    expect(layerHp(1, 0).toNumber()).toBe(18);
+    expect(layerHp(2, 3).toNumber()).toBe(Math.ceil(18 * 1.25 * Math.exp(0.0035) * (1 + 0.85 * 3)));
+    expect(costAt(UPGRADE_BY_ID.power, 10).toNumber()).toBe(8 * 1.12 ** 10);
+  });
+
+  it('深度1200でもステージの計算が進み、層が壊れてデータが入る', () => {
+    const st = buildStats({ ...emptyLevels(), power: 50 }, emptyMods(), 1200, 0, 0, { power: 1e300, data: 1, hitGain: 1, startBalls: 1, compress: 0, balls: 1, hitGainBase: 1, critMult: 1, trace: 1, startBallsAdd: 0, split: 1 });
+    // 威力が 1e308 を超えるように、指数を上げる
+    st.powerExp = 2.5;
+    const sim = new StageSim(1200, st, 500, 1);
+    let data = new Decimal(0);
+    for (let i = 0; i < SIM_HZ * 30 && sim.state === 'running'; i++) data = data.add(sim.step(1 / SIM_HZ).data);
+    expect(sim.hitPower.gt(1e308)).toBe(true);
+    expect(sim.cur).toBeGreaterThan(0);
+    expect(sim.layers[0].max.gt(1e308)).toBe(true);
+    expect(data.gt(0)).toBe(true);
+    expect(Number.isFinite(data.log10())).toBe(true);
+  });
+
+  it('セーブには大きな数が文字列で入り、読み込むと元に戻る。前の版で ∞（null）になっていた値は 1.8e308 として読む', () => {
+    const store = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
+    const s = newSave();
+    s.data = new Decimal('3.5e1200');
+    const json = JSON.parse(JSON.stringify(s));
+    expect(json.data).toBe('3.5e+1200');
+    localStorage.setItem('dopaball.save.v2', JSON.stringify({ ...json, stats: { ...json.stats, totalData: null } }));
+    const loaded = loadSave();
+    expect(loaded.data.log10()).toBeCloseTo(1200.544, 2);
+    expect(loaded.stats.totalData.toNumber()).toBe(Number.MAX_VALUE);
+    localStorage.removeItem('dopaball.save.v2');
   });
 });
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { Decimal } from './big';
 import { checkAchievements, rowDone } from './achievements';
 import { SIM_HZ } from './config';
 import { addItem, currentStats, merge, newItem, reroll, substituteCost } from './inventory';
@@ -28,7 +29,7 @@ describe('ミッションのステージ', () => {
     const sim = new StageSim(41, stats, 2000, 1, missionStage('repair', 1));
     expect(sim.layers.length).toBe(10);
     expect(sim.boss).toBe(false);
-    expect(sim.layers[0].max).toBe(new StageSim(38, stats, 2000, 1).layers[0].max);
+    expect(sim.layers[0].max).toEqual(new StageSim(38, stats, 2000, 1).layers[0].max);
   });
   it('PACKET LOSS: 1秒に決まった数のボールが消える', () => {
     const stats = buildStats({ ...emptyLevels(), startBalls: 50 });
@@ -38,19 +39,19 @@ describe('ミッションのステージ', () => {
   });
   it('SELF-REPAIR: 今の層の耐久値が回復する（最大値は超えない）', () => {
     const sim = new StageSim(41, buildStats(emptyLevels()), 2000, 1, missionStage('repair', 5));
-    sim.layers[0].hp = sim.layers[0].max * 0.2;
+    sim.layers[0].hp = sim.layers[0].max.mul(0.2);
     sim.balls.length = 0;
     sim.balls.push({ x: 100, y: 0, vx: 0, vy: -10000 }); // 当たらないように上へ飛ばす
     sim.step(0.5);
-    expect(sim.layers[0].hp / sim.layers[0].max).toBeCloseTo(0.45, 2);
+    expect(sim.layers[0].hp.div(sim.layers[0].max).toNumber()).toBeCloseTo(0.45, 2);
   });
   it('RATE LIMIT: 衝突ごとの威力上昇が固定される（最高レベルは 0）', () => {
     const stats = buildStats({ ...emptyLevels(), hitGain: 40 });
     const a = new StageSim(41, stats, 2000, 1, missionStage('rate', 1));
-    expect(a.hitGain).toBe(1);
+    expect(a.hitGain.toNumber()).toBe(1);
     const e = new StageSim(41, stats, 2000, 1, missionStage('rate', 5));
     run(e, 3);
-    expect(e.shared).toBe(0);
+    expect(e.shared.toNumber()).toBe(0);
   });
 });
 
@@ -122,7 +123,7 @@ describe('実績3行目・4行目', () => {
   it('条件を満たすと行がそろう', () => {
     const save = newSave();
     save.maxDepth = 61;
-    save.stats = { ...save.stats, layersBroken: 2000, totalData: 2e9, addonDrops: 5, merges: 1, crits: 10000, addonsGot: 50, bestRarity: 3, maxBalls: 500 };
+    save.stats = { ...save.stats, layersBroken: 2000, totalData: new Decimal(2e9), addonDrops: 5, merges: 1, crits: 10000, addonsGot: 50, bestRarity: 3, maxBalls: 500 };
     save.levels.power = 12;
     save.missions.cleared = { packet: 3, repair: 1, rate: 1, bandwidth: 0, encryption: 0, timebomb: 0, lockdown: 0 };
     checkAchievements(save);

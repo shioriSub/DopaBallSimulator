@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { Decimal } from './big';
 import { checkAchievements, rowDone } from './achievements';
 import { ADDONS, poolFor } from './addons';
 import { SIM_HZ } from './config';
@@ -44,7 +45,7 @@ describe('深度61〜80のアドオン', () => {
     const bonus = (capClearPct: number, cap: number) => {
       const sim = new StageSim(1, stats({ capClearPct }, { ...emptyLevels(), power: 60, startBalls: 5 }), cap, 1);
       let b = 0;
-      for (let i = 0; i < SIM_HZ * 30 && sim.state === 'running'; i++) b += sim.step(1 / SIM_HZ).bonus;
+      for (let i = 0; i < SIM_HZ * 30 && sim.state === 'running'; i++) b += sim.step(1 / SIM_HZ).bonus.toNumber();
       return b;
     };
     expect(bonus(1, 3) / bonus(0, 3)).toBeCloseTo(2);
@@ -80,7 +81,7 @@ describe('深度60クリアで解放されるミッション', () => {
     const sim = new StageSim(61, stats({}, { ...emptyLevels(), startBalls: 50 }), 500, 1, missionStage('bandwidth', 5));
     expect(sim.balls.length).toBe(20);
     expect(sim.ballCap).toBe(20);
-    expect(sim.layers[0].max).toBe(new StageSim(85, stats({}), 500, 1).layers[0].max);
+    expect(sim.layers[0].max).toEqual(new StageSim(85, stats({}), 500, 1).layers[0].max);
   });
   it('ENCRYPTION: クリティカル以外は削れない（レベル5）', () => {
     const none = new StageSim(61, stats({}, { ...emptyLevels(), power: 50 }), 500, 1, missionStage('encryption', 5));
@@ -88,13 +89,13 @@ describe('深度60クリアで解放されるミッション', () => {
     expect(none.layers[0].hp).toBe(none.layers[0].max);
     const crit = new StageSim(61, stats({ critChance: 0.5 }, { ...emptyLevels(), power: 50 }), 500, 1, missionStage('encryption', 5));
     run(crit, 3);
-    expect(crit.layers[0].hp).toBeLessThan(crit.layers[0].max);
+    expect(crit.layers[0].hp.lt(crit.layers[0].max)).toBe(true);
   });
   it('ダブルクリティカルは、クリティカルにもう一度倍率をかける', () => {
     const dmg = (doubleCrit: number) => {
       const sim = new StageSim(85, stats({ critChance: 1, doubleCrit }, { ...emptyLevels(), power: 50 }), 500, 1);
       run(sim, 3);
-      return sim.layers[0].max - sim.layers[0].hp;
+      return sim.layers[0].max.sub(sim.layers[0].hp).toNumber();
     };
     expect(dmg(1) / dmg(0)).toBeCloseTo(3, 1);
   });
@@ -115,7 +116,7 @@ describe('実績5行目・6行目と自動合成', () => {
   it('条件を満たすと行がそろう', () => {
     const save = newSave();
     save.maxDepth = 81;
-    save.stats = { ...save.stats, totalData: 2e12, crits: 1e6, bestRarity: 4, bestMergedRarity: 4, maxOverflow: 10000 };
+    save.stats = { ...save.stats, totalData: new Decimal(2e12), crits: 1e6, bestRarity: 4, bestMergedRarity: 4, maxOverflow: 10000 };
     save.missions.cleared = { packet: 5, repair: 1, rate: 1, bandwidth: 1, encryption: 1, timebomb: 0, lockdown: 0 };
     const item = newItem(save.addons, 'boost', 3, makeRng(1));
     addItem(save.addons, item);

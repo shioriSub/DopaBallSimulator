@@ -5,6 +5,7 @@
 import { Application } from 'pixi.js';
 import './style.css';
 import { ACHIEVEMENTS, checkAchievements, ROWS, rowDone } from './achievements';
+import { Decimal, log10 } from './big';
 import { ADDON_BY_ID, INVENTORY_CAP, itemName, MAX_SLOTS, RARITIES, RARITY_COLOR, type AddonItem } from './addons';
 import { Sfx } from './audio';
 import { addItem, autoMerge, currentStats, grantZeroDay, newItem, noteItem, rollDrop, tickEquipped } from './inventory';
@@ -28,7 +29,7 @@ import {
 import { formatBytes } from './format';
 import { FieldRenderer } from './render';
 import { clearSave, loadSave, newSave, writeSave } from './save';
-import { StageSim } from './sim';
+import { hpRatio, StageSim } from './sim';
 import { costAt, isLocked, isMaxed, quote, UPGRADE_BY_ID, UPGRADES } from './upgrades';
 import { Ui } from './ui';
 import { cssColor, zoneColor } from './zone';
@@ -110,7 +111,7 @@ const ui = new Ui(save, {
     const def = UPGRADE_BY_ID[id];
     const q = quote(def, save.levels[id], save.data, mode);
     if (q.count === 0) return false;
-    save.data -= q.cost;
+    save.data = Decimal.max(0, save.data.sub(q.cost));
     save.levels[id] += q.count;
     // 威力や速度は今のステージからすぐに反映する（初期ボール数は次のステージから）
     sim.stats = currentStats(save);
@@ -277,11 +278,16 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     const layer = ev.broken.length > 0 ? sim.layers[ev.broken[0].index] : sim.layers[idx];
     renderer.onHits(ev.hitXs, layer.y);
     renderer.markHit(ev.broken.length > 0 ? ev.broken[0].index : idx);
-    sfx.addHits(ev.hits, 1 - layer.hp / layer.max);
+    sfx.addHits(ev.hits, 1 - hpRatio(layer));
   }
-  if (ev.data > 0) {
-    save.data += ev.data;
-    save.stats.totalData += ev.data;
+  if (ev.data.gt(0)) {
+    save.data = save.data.add(ev.data);
+    save.stats.totalData = save.stats.totalData.add(ev.data);
+  }
+  // HEAT DEATH: ENTROPY 中のボールの威力（すべての倍率と指数をかけたあと）
+  if (save.sing.mission === 'entropy') {
+    const lg = log10(sim.hitPower);
+    if (lg > save.stats.entropyPowerLog) save.stats.entropyPowerLog = lg;
   }
   save.stats.crits += ev.crits;
   save.stats.doubleCrits += ev.doubleCrits;
@@ -432,14 +438,14 @@ function autoBuy(): void {
   if (!pmCleared(save, 'manual') || !save.prestige.autoBuy) return;
   let bought = false;
   for (let k = 0; k < 200; k++) {
-    let best: { id: (typeof UPGRADES)[number]['id']; cost: number } | null = null;
+    let best: { id: (typeof UPGRADES)[number]['id']; cost: Decimal } | null = null;
     for (const def of UPGRADES) {
       if (isMaxed(def, save.levels[def.id]) || isLocked(def)) continue;
       const cost = costAt(def, save.levels[def.id]);
-      if (!best || cost < best.cost) best = { id: def.id, cost };
+      if (!best || cost.lt(best.cost)) best = { id: def.id, cost };
     }
-    if (!best || best.cost > save.data) break;
-    save.data -= best.cost;
+    if (!best || best.cost.gt(save.data)) break;
+    save.data = Decimal.max(0, save.data.sub(best.cost));
     save.levels[best.id]++;
     bought = true;
   }
@@ -471,7 +477,8 @@ function singTick(dt: number): void {
     changed = true;
   }
   // BACKLOG
-  if (hasAch(save, ACH.backlog)) {
+  // オプションでオフにしている間は、タイマーも止める
+  if (hasAch(save, ACH.backlog) && save.settings.backlogAuto) {
     sg.backlog += dt;
     if (sg.backlog >= BACKLOG_SECONDS) {
       sg.backlog -= BACKLOG_SECONDS;

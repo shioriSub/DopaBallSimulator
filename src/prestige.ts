@@ -6,6 +6,7 @@
  */
 import { ACHIEVEMENTS } from './achievements';
 import { compareItems, perks, type AddonItem } from './addons';
+import { log10, ZERO } from './big';
 import { grantZeroDay } from './inventory';
 import { MISSIONS, newMissionState, recordClear, syncFormula } from './missions';
 import { addMods, emptyMods, type Mods } from './mods';
@@ -36,6 +37,8 @@ export interface NodeDef {
   name: string;
   /** 効果の説明（lv は今のレベル、a は ATTENTION の倍率。くり返しのものだけ使う） */
   desc(lv: number, a?: number): string;
+  /** 今の効果（説明のうしろに付ける。状況で変わるものだけ） */
+  now?(save: SaveData): string;
 }
 
 /** 左上からの距離（行 + 列）ごとのコスト */
@@ -44,16 +47,16 @@ const COST_BY_DIST = [1, 5, 15, 40, 100, 250, 600];
 const REPEAT_COST_GROWTH = 2;
 
 export const NODES: NodeDef[] = [
-  { id: 'n11', row: 0, col: 0, name: '増殖する経験', desc: () => 'プレステージ1回ごとに、ボール威力 +100%（掛け算で別にかける）' },
+  { id: 'n11', row: 0, col: 0, name: '増殖する経験', desc: () => 'プレステージ1回ごとに、ボール威力 +100%（掛け算で別にかける）', now: (s) => `今 ×${fmtMult(prestigeCountMult(s))}` },
   { id: 'n12', row: 0, col: 1, name: '置き土産', desc: () => '装備中のアドオンがプレステージで消えない' },
-  { id: 'n13', row: 0, col: 2, name: '太い回線', desc: () => 'プレステージ1回ごとに、獲得データ量 +100%（掛け算で別にかける）' },
+  { id: 'n13', row: 0, col: 2, name: '太い回線', desc: () => 'プレステージ1回ごとに、獲得データ量 +100%（掛け算で別にかける）', now: (s) => `今 ×${fmtMult(prestigeCountMult(s))}` },
   { id: 'n14', row: 0, col: 3, name: '先行投資', desc: () => 'データで買う強化の値段が10分の1' },
   { id: 'n21', row: 1, col: 0, name: '初動加速', desc: () => '初期ボール数 ×3' },
   { id: 'n22', row: 1, col: 1, name: '目利き', desc: () => 'アドオンのドロップ率 +10pt' },
-  { id: 'n23', row: 1, col: 2, name: '資産運用', desc: () => '所持データの桁数1つごとに、獲得データ量 +20%' },
+  { id: 'n23', row: 1, col: 2, name: '資産運用', desc: () => '所持データの桁数1つごとに、獲得データ量 +20%', now: (s) => `今 +${fmtMult(assetPct(s) * 100)}%` },
   { id: 'n24', row: 1, col: 3, name: '予備のフラグメント', desc: () => 'フラグメントがプレステージで消えない' },
-  { id: 'n31', row: 2, col: 0, name: '熟練', desc: () => 'データで買う強化のレベルの合計1つごとに、ボール威力 +1%（掛け算で別にかける）' },
-  { id: 'n32', row: 2, col: 1, name: '経験の蓄積', desc: () => 'この周回で壊したファイアウォール100枚ごとに、衝突ごとの威力上昇 +10%' },
+  { id: 'n31', row: 2, col: 0, name: '熟練', desc: () => 'データで買う強化のレベルの合計1つごとに、ボール威力 +1%（掛け算で別にかける）', now: (s) => `今 ×${fmtMult(masteryMult(s))}` },
+  { id: 'n32', row: 2, col: 1, name: '経験の蓄積', desc: () => 'この周回で壊したファイアウォール100枚ごとに、衝突ごとの威力上昇 +10%', now: (s) => `今 ×${fmtMult(layersMult(s))}` },
   { id: 'n33', row: 2, col: 2, name: '合鍵', desc: () => 'もらえるキー ×2' },
   { id: 'n34', row: 2, col: 3, name: '飽和攻撃', desc: () => '過剰複製の倍率 +100%' },
   { id: 'n41', row: 3, col: 0, name: '侵入経験', desc: (lv, a = 1) => `ボール威力 ×${2 * a}（今 ×${fmtMult((2 * a) ** lv)}）` },
@@ -181,17 +184,23 @@ export function totalUpgradeLevels(levels: Levels): number {
   return UPGRADES.reduce((a, u) => a + levels[u.id], 0);
 }
 
+/** 増殖する経験・太い回線: 1 + プレステージ回数（SIMULATION の分を含む） */
+export const prestigeCountMult = (save: SaveData) => 1 + effPrestigeCount(save);
+/** 熟練: 1 + データで買う強化のレベルの合計 ÷ 100 */
+export const masteryMult = (save: SaveData) => 1 + totalUpgradeLevels(save.levels) / 100;
+/** 経験の蓄積: 1 + この周回で壊したファイアウォール100枚ごとに 0.1 */
+export const layersMult = (save: SaveData) => 1 + Math.floor(save.prestige.runLayers / 100) * 0.1;
+/** 資産運用: 所持データの桁数 × 20%（足し算で効く） */
+export const assetPct = (save: SaveData) => 0.2 * Math.floor(Math.max(0, log10(save.data)));
+
 export function prestigeMults(save: SaveData): PrestigeMults {
-  const p = save.prestige;
   const compress = compressLevel(save);
-  // SIMULATION: 効果の計算に使うプレステージ回数が64倍
-  const count = effPrestigeCount(save);
   const att = attentionMult(save);
-  let power = has(save, 'n11') ? 1 + 1 * count : 1;
-  if (has(save, 'n31')) power *= 1 + totalUpgradeLevels(save.levels) / 100;
+  let power = has(save, 'n11') ? prestigeCountMult(save) : 1;
+  if (has(save, 'n31')) power *= masteryMult(save);
   power *= (2 * att) ** lvOf(save, 'n41');
-  let data = has(save, 'n13') ? 1 + 1 * count : 1;
-  let hitGain = has(save, 'n32') ? 1 + Math.floor(p.runLayers / 100) * 0.1 : 1;
+  let data = has(save, 'n13') ? prestigeCountMult(save) : 1;
+  let hitGain = has(save, 'n32') ? layersMult(save) : 1;
   hitGain *= (2 * att) ** lvOf(save, 'n44');
   if (compress > 0) {
     power *= COMPRESS_POWER ** compress;
@@ -213,7 +222,7 @@ export function prestigeMults(save: SaveData): PrestigeMults {
 export function prestigeMods(save: SaveData): Mods {
   const m = emptyMods();
   if (has(save, 'n22')) m.dropPt += 0.1;
-  if (has(save, 'n23')) m.dataPct += 0.2 * Math.floor(Math.log10(Math.max(1, save.data)));
+  if (has(save, 'n23')) m.dataPct += assetPct(save);
   if (has(save, 'n34')) m.overflowPct += 1;
   return addMods(m, singMods(save));
 }
@@ -462,7 +471,7 @@ export function resetRun(save: SaveData, rand: () => number = Math.random, mode:
   const p = save.prestige;
   const prestige = mode === 'prestige';
   p.bestDepth = Math.max(p.bestDepth, save.maxDepth);
-  save.data = 0;
+  save.data = ZERO;
   save.levels = emptyLevels();
   save.depth = 1;
   save.maxDepth = 1;

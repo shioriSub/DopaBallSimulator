@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { Decimal } from './big';
 import { ACHIEVEMENTS, ROWS, rowDone } from './achievements';
 import { fragmentsFor, PLUS_FRAGMENT_COST, ZERO_DAY } from './addons';
 import { addItem, currentStats, dismantle, dismantleUpTo, inventory, newItem, noteItem, rerollCost, substituteCost } from './inventory';
@@ -202,16 +203,16 @@ describe('プロンプト', () => {
     const after = currentStats(s);
     expect(after.finalPowerMult / before.finalPowerMult).toBeCloseTo(100);
     expect(after.dataMult / before.dataMult).toBeCloseTo(100);
-    expect(after.hitGain / before.hitGain).toBeCloseTo(100);
+    expect(after.hitGain.div(before.hitGain).toNumber()).toBeCloseTo(100);
     expect(after.critMult / before.critMult).toBeCloseTo(3);
     expect(after.doubleCrit - before.doubleCrit).toBeCloseTo(0.2);
     // 強化の値が 100 を超えると2乗
     s.levels = { ...emptyLevels(), hitGain: 123 };
     const v = UPGRADE_BY_ID.hitGain.value(123);
     expect(v).toBeGreaterThan(100);
-    const sq = currentStats(s).hitGain;
+    const sq = currentStats(s).hitGain.toNumber();
     s.sing.prompts = [];
-    expect(sq / currentStats(s).hitGain).toBeCloseTo(v);
+    expect(sq / currentStats(s).hitGain.toNumber()).toBeCloseTo(v);
   });
   it('DISTILL はキーが 1.5 乗、SIMULATION はプレステージ回数 ×64、ATTENTION は4行目 ×1.5', () => {
     const s = setup(100);
@@ -241,7 +242,7 @@ describe('プロンプト', () => {
     const s = setup(100);
     s.levels = { ...emptyLevels(), startBalls: 99, split: 99 };
     const before = currentStats(s);
-    s.stats.totalData = 1e18;
+    s.stats.totalData = new Decimal(1e18);
     assignPrompt(s, 'parallelize');
     const after = currentStats(s);
     expect(after.startBalls).toBe(Math.round(before.startBalls * 2.8));
@@ -338,7 +339,7 @@ describe('シンギュラリティミッション', () => {
     // STARVATION: ボールが当たると消え、耐久値は75階層深いもの（値段は変わらない）
     expect(pfx.ballVanish).toBe(true);
     expect(pfx.smHpDepth).toBe(75);
-    expect(costAt(UPGRADE_BY_ID.power, 3)).toBeCloseTo(upCost);
+    expect(costAt(UPGRADE_BY_ID.power, 3).toNumber()).toBeCloseTo(upCost.toNumber());
     expect(nodeCost(s, 'n11')).toBe(skillCost);
     endSMission(s);
     expect(pfx.ballVanish).toBe(false);
@@ -571,11 +572,12 @@ describe('ほかの実績の効果', () => {
     s.sing.tokens = 3;
     give(s, ACH.scalingLaw, ACH.absoluteZero, ACH.solitude, ACH.gridlock, ACH.maelstrom, ACH.theEnd, ACH.superintelligence);
     const after = currentStats(s);
-    expect(after.hitGain / before.hitGain).toBeCloseTo(1000);
+    expect(after.hitGain.div(before.hitGain).toNumber()).toBeCloseTo(1000);
     // SCALING LAW はトークン1つごとに ×1.2（3つで ×1.728）
     expect(after.finalPowerMult / before.finalPowerMult / (1.2 ** 3 * 1e3 * 1e6)).toBeCloseTo(1);
     expect(after.dataMult / before.dataMult / (1.2 ** 3 * 1e3)).toBeCloseTo(1);
-    expect(after.traceMult / before.traceMult).toBeCloseTo(0.5);
+    // MAELSTROM の逆探知 ×0.5 は 2026-12-10 にパッチ半分（ZERO-DAY EXPLOIT）へ変更
+    expect(after.traceMult / before.traceMult).toBeCloseTo(1);
     expect(after.powerExp).toBeCloseTo(1.1);
     expect(rowDone(s, 15)).toBe(true);
   });

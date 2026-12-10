@@ -5,6 +5,8 @@
  */
 
 import { BASE_DROP_RATE } from './addons';
+import { D, Decimal, ZERO, type DecimalSource } from './big';
+import { formatNum } from './format';
 import { emptyMods, type Mods } from './mods';
 import { pfx } from './pfx';
 
@@ -145,9 +147,10 @@ export function emptyLevels(): Levels {
 }
 
 /** レベル level から1つ上げるのに必要なデータ */
-export function costAt(def: UpgradeDef, level: number): number {
-  // プレステージの強化（先行投資）で変わる
-  return def.baseCost * Math.pow(def.growth, level) * pfx.costMult;
+export function costAt(def: UpgradeDef, level: number): Decimal {
+  // プレステージの強化（先行投資）で変わる。number で表せる間は今までと同じ計算
+  if (level * Math.log10(def.growth) < 290) return new Decimal(def.baseCost * Math.pow(def.growth, level) * pfx.costMult);
+  return Decimal.pow(def.growth, level).mul(def.baseCost * pfx.costMult);
 }
 
 /** プレステージミッション（FIRMWARE LOCK）でレベルを上げられない強化か */
@@ -161,7 +164,9 @@ export interface BuyQuote {
   /** 実際に買えるレベル数（0なら買えない） */
   count: number;
   /** その合計価格。買えないときは次の1レベルの価格 */
-  cost: number;
+  cost: Decimal;
+  /** 上限やロックで、これ以上買えない（cost は意味を持たない） */
+  capped?: boolean;
 }
 
 /** まとめ買いの見積もり。x1/x10 は全部買えるときだけ購入可、MAX は買えるだけ買う */
@@ -170,23 +175,24 @@ export function levelCap(def: UpgradeDef): number {
   return Math.min(def.maxLevel ?? Infinity, pfx.levelCap);
 }
 
-export function quote(def: UpgradeDef, level: number, money: number, mode: BuyMode): BuyQuote {
-  if (isLocked(def)) return { count: 0, cost: Infinity };
+export function quote(def: UpgradeDef, level: number, moneyIn: DecimalSource, mode: BuyMode): BuyQuote {
+  if (isLocked(def)) return { count: 0, cost: ZERO, capped: true };
+  const money = D(moneyIn);
   const cap = levelCap(def);
   const want = mode === 'max' ? Infinity : mode;
-  let total = 0;
+  let total = ZERO;
   let count = 0;
   while (count < want && level + count < cap) {
-    const c = costAt(def, level + count);
-    if (mode === 'max' && total + c > money) break;
-    total += c;
+    const next = total.add(costAt(def, level + count));
+    if (mode === 'max' && next.gt(money)) break;
+    total = next;
     count++;
     if (count > 10000) break;
   }
   if (count === 0) {
-    return { count: 0, cost: level < cap ? costAt(def, level) : Infinity };
+    return level < cap ? { count: 0, cost: costAt(def, level) } : { count: 0, cost: ZERO, capped: true };
   }
-  if (mode !== 'max' && total > money) return { count: 0, cost: total };
+  if (mode !== 'max' && total.gt(money)) return { count: 0, cost: total };
   return { count, cost: total };
 }
 
@@ -226,7 +232,7 @@ export interface Stats {
   /** 過剰複製の倍率 +% */
   overflowPct: number;
   /** ボールが上限に達している間の衝突ごとの威力上昇 */
-  hitGainAtCap: number;
+  hitGainAtCap: Decimal;
   capPowerPct: number;
   capClearPct: number;
   timePowerPct: number;
@@ -262,7 +268,7 @@ export interface Stats {
   bossClearPct: number;
   ransomPct: number;
   traceMult: number;
-  hitGain: number;
+  hitGain: Decimal;
   dropRate: number;
   breakHeal: number;
   hitDataPct: number;
@@ -300,14 +306,17 @@ const NO_MULTS: StatMults = {
 };
 
 /** ボール威力に指数をかける（1 以下の威力は、かえって小さくならないようにそのまま） */
-export function applyPowerExp(power: number, exp: number): number {
-  return exp !== 1 && power > 1 ? Math.pow(power, exp) : power;
+export function applyPowerExp(power: Decimal, exp: number): Decimal {
+  return exp !== 1 && power.gt(1) ? power.pow(exp) : power;
 }
 
-/** Daemon: 所持データから、衝突ごとの威力上昇に足す量（4乗根の分 + Daemon+ の所持データに比例する分） */
-export function heldDataHitGain(mods: Mods, heldData: number): number {
-  const d = Math.max(0, heldData);
-  return mods.heldDataHitGain * Math.pow(d, 0.25) + mods.heldDataHitGainLin * d;
+/** Daemon: 所持データから、衝突ごとの威力上昇に足す量（Daemon は4乗根、Daemon+ は平方根） */
+export function heldDataHitGain(mods: Mods, heldData: DecimalSource): Decimal {
+  const d = Decimal.max(0, heldData);
+  let r = ZERO;
+  if (mods.heldDataHitGain) r = r.add(d.pow(0.25).mul(mods.heldDataHitGain));
+  if (mods.heldDataHitGainSqrt) r = r.add(d.sqrt().mul(mods.heldDataHitGainSqrt));
+  return r;
 }
 
 /**
@@ -325,7 +334,7 @@ export function checksumOk(levels: Levels): boolean {
 }
 
 export function buildStats(
-  levels: Levels, mods: Mods = emptyMods(), maxDepth = 1, missionLevels = 0, heldData = 0, px: StatMults = NO_MULTS,
+  levels: Levels, mods: Mods = emptyMods(), maxDepth = 1, missionLevels = 0, heldData: DecimalSource = 0, px: StatMults = NO_MULTS,
 ): Stats {
   const v = (id: UpgradeId) => UPGRADE_BY_ID[id].value(levels[id]);
   // 圧縮機能: 1段階ごとに初期ボール数と増殖数が10分の1（端数は切り上げ、最低1個）
@@ -334,7 +343,9 @@ export function buildStats(
   // FINE-TUNE（hitGainBase > 1）: 強化の値 v を v × max(100, v) にする（100 を超えたら2乗）
   const upHitGain = v('hitGain');
   const fineTuned = px.hitGainBase > 1 ? upHitGain * Math.max(px.hitGainBase, upHitGain) : upHitGain;
-  const baseHitGain = fineTuned + heldDataHitGain(mods, heldData);
+  const baseHitGain = heldDataHitGain(mods, heldData).add(fineTuned);
+  // 代償で下がっても 0 未満にはしない
+  const finishHitGain = (pct: number) => baseHitGain.mul(1 + pct).add(mods.hitGainFlat).max(0).mul((1 - Math.min(1, mods.hitGainCutPct)) * px.hitGain);
   return {
     power: v('power'),
     powerMult: 1 + mods.powerPct + mods.perDepthPowerPct * maxDepth + mods.missionLevelPowerPct * missionLevels,
@@ -358,7 +369,7 @@ export function buildStats(
     clearFxMult: 1 - Math.min(0.9, mods.clearFxCut),
     fastStart: mods.fastStart > 0,
     overflowPct: mods.overflowPct,
-    hitGainAtCap: Math.max(0, baseHitGain * (1 + mods.hitGainPct + mods.capHitGainPct) + mods.hitGainFlat) * (1 - Math.min(1, mods.hitGainCutPct)) * px.hitGain,
+    hitGainAtCap: finishHitGain(mods.hitGainPct + mods.capHitGainPct),
     capPowerPct: mods.capPowerPct,
     capClearPct: mods.capClearPct,
     timePowerPct: mods.timePowerPct,
@@ -382,10 +393,9 @@ export function buildStats(
     clearMult: 1 + mods.clearPct,
     bossClearPct: mods.bossClearPct,
     ransomPct: mods.ransomPct,
-    // MAELSTROM（半分）は、下限のあとでかける
+    // px.trace は、下限のあとでかける
     traceMult: v('trace') * Math.max(MIN_TRACE_MULT, 1 - mods.traceRedPct + mods.tracePenaltyPct) * px.trace,
-    // 代償で下がっても 0 未満にはしない
-    hitGain: Math.max(0, baseHitGain * (1 + mods.hitGainPct) + mods.hitGainFlat) * (1 - Math.min(1, mods.hitGainCutPct)) * px.hitGain,
+    hitGain: finishHitGain(mods.hitGainPct),
     dropRate: BASE_DROP_RATE + mods.dropPt,
     breakHeal: mods.breakHeal,
     hitDataPct: mods.hitDataPct,
@@ -400,5 +410,7 @@ export function statsFrom(levels: Levels): Stats {
 }
 
 function trimNum(v: number): string {
+  // 大きな値は K / M / … や指数で縮める（「6.80456…e+41」のように長くならないように）
+  if (Math.abs(v) >= 1e6) return formatNum(v);
   return Number.isInteger(v) ? v.toString() : v.toFixed(2);
 }

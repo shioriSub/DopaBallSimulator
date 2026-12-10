@@ -11,7 +11,7 @@ function runStage(depth: number, levels = emptyLevels(), cap = 2000, seed = 42) 
   let broken = 0;
   for (let i = 0; i < SIM_HZ * 120 && sim.state === 'running'; i++) {
     const ev = sim.step(1 / SIM_HZ);
-    data += ev.data;
+    data += ev.data.toNumber();
     broken += ev.broken.length;
   }
   return { sim, data, broken };
@@ -43,38 +43,38 @@ describe('ステージ構成', () => {
     expect(layerCount(101)).toBe(10);
   });
   it('20階層を越えるごとに、獲得データが段階的に大きく増える', () => {
-    const step = (d: number) => layerData(d + 1) / layerData(d);
+    const step = (d: number) => layerData(d + 1).div(layerData(d)).toNumber();
     expect(step(20)).toBeGreaterThan(step(19) * 2);
     expect(step(40)).toBeGreaterThan(step(39) * 2);
   });
   it('深度26からは、一番上の層の耐久値が1深度ごとに一定の倍率で伸びる', () => {
-    expect(layerHp(31, 0) / layerHp(30, 0)).toBeCloseTo(1.3, 2);
-    expect(layerHp(36, 0) / layerHp(35, 0)).toBeCloseTo(1.3, 2);
-    expect(layerHp(51, 0) / layerHp(50, 0)).toBeCloseTo(1.32, 2);
+    expect(layerHp(31, 0).div(layerHp(30, 0)).toNumber()).toBeCloseTo(1.3, 2);
+    expect(layerHp(36, 0).div(layerHp(35, 0)).toNumber()).toBeCloseTo(1.3, 2);
+    expect(layerHp(51, 0).div(layerHp(50, 0)).toNumber()).toBeCloseTo(1.32, 2);
   });
   it('ボスは逆探知されるまでの時間が長い', () => {
     expect(traceSeconds(20)).toBeGreaterThan(traceSeconds(19));
   });
   it('深いほど、1枚下に進んだときの耐久値の上がり幅も大きい', () => {
-    const ratio = (d: number) => layerHp(d, 9) / layerHp(d, 0);
+    const ratio = (d: number) => layerHp(d, 9).div(layerHp(d, 0)).toNumber();
     expect(ratio(30)).toBeGreaterThan(ratio(10));
     expect(ratio(10)).toBeGreaterThan(ratio(1));
   });
   it('下の層ほど耐久値が高く、深いほど硬い', () => {
-    for (let i = 1; i < layerCount(5); i++) expect(layerHp(5, i)).toBeGreaterThan(layerHp(5, i - 1));
-    expect(layerHp(10, 0)).toBeGreaterThan(layerHp(9, 0));
+    for (let i = 1; i < layerCount(5); i++) expect(layerHp(5, i).toNumber()).toBeGreaterThan(layerHp(5, i - 1).toNumber());
+    expect(layerHp(10, 0).toNumber()).toBeGreaterThan(layerHp(9, 0).toNumber());
   });
   it('20階層ごとにボス', () => {
     expect(isBoss(20)).toBe(true);
     expect(isBoss(21)).toBe(false);
-    expect(clearBonus(20)).toBeGreaterThan(clearBonus(19));
+    expect(clearBonus(20).toNumber()).toBeGreaterThan(clearBonus(19).toNumber());
   });
 });
 
 describe('強化', () => {
   it('価格はレベルごとに上がる', () => {
     const def = UPGRADE_BY_ID.power;
-    expect(costAt(def, 1)).toBeGreaterThan(costAt(def, 0));
+    expect(costAt(def, 1).toNumber()).toBeGreaterThan(costAt(def, 0).toNumber());
   });
   it('x1 はお金が足りないと買えない。MAX は買えるだけ買う', () => {
     const def = UPGRADE_BY_ID.power;
@@ -82,7 +82,7 @@ describe('強化', () => {
     expect(quote(def, 0, 15, 1).count).toBe(1);
     const m = quote(def, 0, 100, 'max');
     expect(m.count).toBeGreaterThan(1);
-    expect(m.cost).toBeLessThanOrEqual(100);
+    expect(m.cost.toNumber()).toBeLessThanOrEqual(100);
   });
   it('上限のある強化はそれ以上買えない', () => {
     const def = UPGRADE_BY_ID.speed;
@@ -169,8 +169,8 @@ describe('1ステージの計算', () => {
     let hits = 0;
     for (let i = 0; i < SIM_HZ * 3; i++) hits += sim.step(1 / SIM_HZ).hits;
     expect(hits).toBeGreaterThan(0);
-    expect(sim.shared).toBeCloseTo(hits * 0.25);
-    expect(sim.hitPower).toBeCloseTo(10 + hits * 0.25);
+    expect(sim.shared.toNumber()).toBeCloseTo(hits * 0.25);
+    expect(sim.hitPower.toNumber()).toBeCloseTo(10 + hits * 0.25);
   });
   it('同じシードなら同じ結果になる', () => {
     expect(runStage(3, emptyLevels(), 2000, 7).sim.time).toBe(runStage(3, emptyLevels(), 2000, 7).sim.time);

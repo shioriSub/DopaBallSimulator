@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { Decimal } from './big';
 import { ACHIEVEMENTS, checkAchievements, rowDone } from './achievements';
 import { addItem, currentStats, equip, newItem } from './inventory';
 import { formula } from './upgrades';
@@ -72,7 +73,7 @@ describe('キーとプレステージ', () => {
     const s = fresh();
     s.maxDepth = 120;
     s.depth = 118;
-    s.data = 1e15;
+    s.data = new Decimal(1e15);
     s.levels = { ...emptyLevels(), power: 200 };
     s.addons.unlocked = true;
     s.addons.fragments = 500;
@@ -80,17 +81,18 @@ describe('キーとプレステージ', () => {
     addItem(s.addons, item);
     s.missions.cleared.packet = 3;
     s.achievements.push('first_contact');
-    s.stats.totalData = 1e17;
+    s.stats.totalData = new Decimal(1e17);
     const gain = doPrestige(s)?.keys;
     expect(gain).toBe(25);
     expect(s.prestige).toMatchObject({ keys: 25, keysTotal: 25, count: 1, bestDepth: 120 });
-    expect(s).toMatchObject({ data: 0, depth: 1, maxDepth: 1 });
+    expect(s).toMatchObject({ depth: 1, maxDepth: 1 });
+    expect(s.data.toNumber()).toBe(0);
     expect(s.levels.power).toBe(0);
     expect(s.addons.items.length).toBe(0);
     expect(s.addons.fragments).toBe(0);
     expect(s.missions.cleared.packet).toBe(0);
     expect(s.achievements).toContain('first_contact');
-    expect(s.stats.totalData).toBe(1e17);
+    expect(s.stats.totalData.toNumber()).toBe(1e17);
     expect(s.addons.unlocked).toBe(true);
   });
 });
@@ -150,13 +152,13 @@ describe('4×4 の強化', () => {
     s.prestige.nodes = { n23: 1, n31: 1, n32: 1 };
     s.levels = { ...emptyLevels(), power: 150, dataGain: 50 };
     s.prestige.runLayers = 1234;
-    s.data = 1e15;
+    s.data = new Decimal(1e15);
     const st = currentStats(s);
     expect(st.finalPowerMult).toBeCloseTo(1 + 200 / 100);
     // 12 × 10% = +120%
     s.prestige.nodes = { n23: 1 };
     const base = currentStats(s).dataMult;
-    s.data = 1e6;
+    s.data = new Decimal(1e6);
     expect(base / currentStats(s).dataMult).toBeCloseTo((1 + 3) / (1 + 1.2));
   });
   it('置き土産で装備中のアドオンが残る', () => {
@@ -184,9 +186,10 @@ describe('プレステージミッション', () => {
     expect(pmUnlocked(s)).toBe(false);
     unlock(s);
     s.maxDepth = 130;
-    s.data = 1e12;
+    s.data = new Decimal(1e12);
     expect(startPMission(s, 'manual')).not.toBeNull();
-    expect(s).toMatchObject({ data: 0, maxDepth: 1 });
+    expect(s).toMatchObject({ maxDepth: 1 });
+    expect(s.data.toNumber()).toBe(0);
     expect(s.prestige.keys).toBe(0);
     expect(pfx.dataMult).toBe(0.001);
     // ミッション中はプレステージもほかのプレステージミッションもできない
@@ -246,9 +249,9 @@ describe('プレステージミッション', () => {
     startPMission(s, 'amnesia');
     s.levels = { ...emptyLevels(), startBalls: 20, hitGain: 50 };
     const sim = stage(s, 30);
-    expect(sim.hitGain).toBe(0.1);
+    expect(sim.hitGain.toNumber()).toBe(0.1);
     const balls = sim.balls.length;
-    sim.layers[0].hp = sim.layers[0].max * 0.5;
+    sim.layers[0].hp = sim.layers[0].max.mul(0.5);
     for (let i = 0; i < SIM_HZ; i++) sim.step(1 / SIM_HZ);
     expect(balls - sim.balls.length).toBeGreaterThanOrEqual(8);
     // ミッションのステージでは、プレステージミッションのギミックは無視する
@@ -278,11 +281,11 @@ describe('プレステージミッション', () => {
 
     startPMission(s, 'zerotrust');
     const z = stage(s, 40);
-    expect(z.layers[0].max).toBe(layerHp(90, 0));
+    expect(z.layers[0].max).toEqual(layerHp(90, 0));
     // データの基準は元の深度のまま
     expect(z.hpDepth).toBe(40);
     abortPMission(s);
-    expect(stage(s, 40).layers[0].max).toBe(layerHp(40, 0));
+    expect(stage(s, 40).layers[0].max).toEqual(layerHp(40, 0));
   });
   it('報酬: RARE 以下・EPIC 以上のアドオンが残る', () => {
     const s = fresh();
@@ -351,7 +354,7 @@ describe('プレステージミッション', () => {
     expect(after.startBalls).toBe(4);
     expect(after.split).toBe(3);
     expect(after.finalPowerMult).toBe(30);
-    expect(after.hitGain / before.hitGain).toBeCloseTo(300);
+    expect(after.hitGain.div(before.hitGain).toNumber()).toBeCloseTo(300);
   });
 });
 
