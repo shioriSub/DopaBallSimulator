@@ -16,7 +16,7 @@ import { AddonPanel } from './ui-addons';
 import { renderCodex } from './ui-codex';
 import { PrestigePanel, type PrestigeHandlers } from './ui-prestige';
 import { SingularityPanel, type SingularityHandlers } from './ui-singularity';
-import { ACH, hasAch, SMISSION_BY_ID, singUnlocked, updateSlotCount } from './singularity';
+import { ACH, CICD_SECONDS, hasAch, SMISSION_BY_ID, singUnlocked, updateSlotCount } from './singularity';
 import { MissionPanel, type MissionHandlers } from './ui-missions';
 import { clearedLevels, MISSION_BY_ID } from './missions';
 import {
@@ -515,6 +515,11 @@ export class Ui {
     toggle('実績以外の通知', 'アドオンの入手・合成・ミッションクリアなどの通知を出します（実績の通知はいつも出ます）', () => s.otherToasts, (v) => (s.otherToasts = v));
     if (hasAch(this.save, ACH.backlog)) {
       toggle('BACKLOG の自動クリア', '10分ごとに、一番上の未クリアの通常ミッションをクリアした状態にします（オフの間はタイマーも止まります）', () => s.backlogAuto, (v) => (s.backlogAuto = v));
+    }
+    // CONTAINMENT BREACH の報酬（アドオンのタブのアップデート枠の切り替えと同じもの）
+    if (hasAch(this.save, ACH.cicd)) {
+      const sg = this.save.sing;
+      toggle('自動アップデート', `${CICD_SECONDS}秒以内にアップデートが終わるアドオンを、自動ですぐに + にします`, () => sg.autoUpdate, (v) => (sg.autoUpdate = v));
     }
 
     const vol = document.createElement('div');

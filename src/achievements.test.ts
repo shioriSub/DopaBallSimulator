@@ -77,7 +77,7 @@ describe('実績の条件（2026-12-09 変更分）', () => {
     expect(byId('superintelligence').check(s)).toBe(true);
   });
 
-  it('16行目（2026-12-10）: 深度1000・ENTROPY 中の威力 1e35・過剰複製100K・ZERO-DAY + を5つ装備', () => {
+  it('16行目（2026-12-10）: 深度1000・ENTROPY 中の威力 1e35・過剰複製10M・ZERO-DAY + を5つ装備', () => {
     const s = sm();
     s.maxDepth = 999;
     expect(byId('absolute_zero').check(s)).toBe(false);
@@ -90,10 +90,10 @@ describe('実績の条件（2026-12-09 変更分）', () => {
     s.stats.entropyPowerLog = 35;
     expect(byId('solitude').check(s)).toBe(true);
 
-    expect(byId('gridlock').desc).toBe('1つのステージで過剰複製を100K個出す');
-    s.stats.maxOverflow = 99999;
+    expect(byId('gridlock').desc).toBe('1つのステージで過剰複製を10M個出す');
+    s.stats.maxOverflow = 1e7 - 1;
     expect(byId('gridlock').check(s)).toBe(false);
-    s.stats.maxOverflow = 1e5;
+    s.stats.maxOverflow = 1e7;
     expect(byId('gridlock').check(s)).toBe(true);
 
     const mk = (uid: number, rarity: number, plus: boolean) => ({ uid, id: 'brute', rarity, main: 1, extras: [], plus } as unknown as AddonItem);

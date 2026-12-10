@@ -74,14 +74,14 @@ export const SUPER_DEPTH = 160;
 export const MILLENNIUM_DEPTH = 1000;
 /** HEAT DEATH: ENTROPY 中のボールの威力（log10。1e35） */
 export const HEAT_DEATH_LOG = 35;
-/** OVERPRODUCTION: 1つのステージで出す過剰複製の数（100K） */
-export const OVERPRODUCTION = 1e5;
+/** OVERPRODUCTION: 1つのステージで出す過剰複製の数（10M。2026-12-10 に100Kから変更） */
+export const OVERPRODUCTION = 1e7;
 /** ZERO-DAY EXPLOIT: 装備する ZERO-DAY + の数 */
 export const ZERO_DAY_PLUS_COUNT = 5;
 /** 装備中の ZERO-DAY +（レア度4の + のアドオン）の数 */
 const equippedZeroDayPlus = (s: SaveData) =>
   s.addons.equipped.filter((u) => s.addons.items.some((i) => i.uid === u && i.plus && i.rarity >= 4)).length;
-const formatCount = (n: number) => (n >= 1000 ? `${n / 1000}K` : String(n));
+const formatCount = (n: number) => (n >= 1e6 ? `${n / 1e6}M` : n >= 1000 ? `${n / 1000}K` : String(n));
 /** シンギュラリティミッションの記録の実績 */
 /** シンギュラリティミッションの表示名（id は deadlock のまま、名前は STARVATION） */
 const SM_NAME = { entropy: 'ENTROPY', quarantine: 'QUARANTINE', deadlock: 'STARVATION', honeypot: 'HONEYPOT' } as const;
