@@ -70,7 +70,7 @@ const SM_IDS = ['entropy', 'quarantine', 'deadlock', 'honeypot'] as const;
 const bestMin = (s: SaveData) => Math.min(...SM_IDS.map((id) => best(s, id)));
 /** SUPERINTELLIGENCE: すべてのシンギュラリティミッションで到達する深度 */
 export const SUPER_DEPTH = 160;
-/** MILLENNIUM: 到達する深度 */
+/** MILLENNIUM: クリアする深度（2026-12-11 に「到達」から変更） */
 export const MILLENNIUM_DEPTH = 1000;
 /** HEAT DEATH: ENTROPY 中のボールの威力（log10。1e35） */
 export const HEAT_DEATH_LOG = 35;
@@ -86,7 +86,7 @@ const formatCount = (n: number) => (n >= 1e6 ? `${n / 1e6}M` : n >= 1000 ? `${n 
 /** シンギュラリティミッションの表示名（id は deadlock のまま、名前は STARVATION） */
 const SM_NAME = { entropy: 'ENTROPY', quarantine: 'QUARANTINE', deadlock: 'STARVATION', honeypot: 'HONEYPOT' } as const;
 const smAch = (id: string, row: number, name: string, mission: 'entropy' | 'quarantine' | 'deadlock' | 'honeypot', depth: number, rewardText: string, reward: Partial<Mods> = {}): AchievementDef => ({
-  id, row, name, desc: `${SM_NAME[mission]} で深度${depth}に到達する`, reward, rewardText,
+  id, row, name, desc: `シンギュラリティミッション ${SM_NAME[mission]} で深度${depth}に到達する`, reward, rewardText,
   check: (s) => best(s, mission) >= depth, progress: (s) => [Math.min(depth, best(s, mission)), depth],
 });
 
@@ -184,7 +184,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => discoveredCount(s) >= 12, progress: (s) => [discoveredCount(s), 12],
   },
   {
-    id: 'new_routes', row: 4, name: 'NEW ROUTES', desc: 'ミッション BANDWIDTH CAP と ENCRYPTION をどちらもレベル1でクリアする', ...row5Reward,
+    id: 'new_routes', row: 4, name: 'NEW ROUTES', desc: 'ミッション BANDWIDTH CAP と ENCRYPTION をどちらもレベル1をクリアする', ...row5Reward,
     check: (s) => s.missions.cleared.bandwidth >= 1 && s.missions.cleared.encryption >= 1,
   },
   {
@@ -227,7 +227,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => s.addons.fragments >= 100, progress: (s) => [Math.floor(s.addons.fragments), 100],
   },
   {
-    id: 'back_doors', row: 6, name: 'BACK DOORS', desc: 'ミッション TIME BOMB と LOCKDOWN をどちらもレベル1でクリアする', ...row7Reward,
+    id: 'back_doors', row: 6, name: 'BACK DOORS', desc: 'ミッション TIME BOMB と LOCKDOWN をどちらもレベル1をクリアする', ...row7Reward,
     check: (s) => s.missions.cleared.timebomb >= 1 && s.missions.cleared.lockdown >= 1,
   },
   {
@@ -401,7 +401,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     progress: (s) => [SM_IDS.filter((id) => best(s, id) >= SUPER_DEPTH).length, SM_IDS.length],
   },
   {
-    id: 'cicd', row: 14, name: 'CONTAINMENT BREACH', desc: 'QUARANTINE 中に、1つのステージで過剰複製を2K個出す', reward: {},
+    id: 'cicd', row: 14, name: 'CONTAINMENT BREACH', desc: 'シンギュラリティミッション QUARANTINE 中に、1つのステージで過剰複製を2K個出す', reward: {},
     rewardText: 'アップデートの自動化: 5秒以内にアップデートが終わるアドオンを、自動ですぐに + にする',
     check: (s) => s.stats.quarantineOverflow >= CONTAINMENT_OVERFLOW,
     progress: (s) => [Math.min(CONTAINMENT_OVERFLOW, s.stats.quarantineOverflow), CONTAINMENT_OVERFLOW],
@@ -420,12 +420,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   // 16行目: 最終局面（そろえるとアポカリプス）
   // 2026-12-10 に条件を変更（id はセーブに残るのでそのまま。達成済みのセーブはそのまま）
   {
-    id: 'absolute_zero', row: 15, name: 'MILLENNIUM', desc: `深度${MILLENNIUM_DEPTH}に到達する`, reward: {}, rewardText: 'ボール威力 ×1,000',
-    check: (s) => s.maxDepth >= MILLENNIUM_DEPTH, progress: (s) => [Math.min(MILLENNIUM_DEPTH, s.maxDepth), MILLENNIUM_DEPTH],
+    id: 'absolute_zero', row: 15, name: 'MILLENNIUM', desc: `深度${MILLENNIUM_DEPTH}をクリアする`, reward: {}, rewardText: 'ボール威力 ×1,000',
+    check: (s) => s.maxDepth > MILLENNIUM_DEPTH, progress: (s) => [Math.min(MILLENNIUM_DEPTH, s.maxDepth - 1), MILLENNIUM_DEPTH],
   },
   {
     // ボールの威力は、すべての倍率と指数をかけたあとの値（画面上部の「威力」と同じ）
-    id: 'solitude', row: 15, name: 'HEAT DEATH', desc: 'ENTROPY 中に、ボールの威力を 1e35 にする', reward: {}, rewardText: '衝突ごとの威力上昇 ×1,000',
+    id: 'solitude', row: 15, name: 'HEAT DEATH', desc: 'シンギュラリティミッション ENTROPY 中に、ボールの威力を 1e35 にする', reward: {}, rewardText: '衝突ごとの威力上昇 ×1,000',
     check: (s) => s.stats.entropyPowerLog >= HEAT_DEATH_LOG,
   },
   {

@@ -60,8 +60,8 @@ describe('実績の条件（2026-12-09 変更分）', () => {
     expect(byId('salvage_mode').check(s)).toBe(false);
     s.sing.best.entropy = 25;
     expect(byId('salvage_mode').check(s)).toBe(true);
-    expect(byId('safe_harbor').desc).toBe('QUARANTINE で深度25に到達する');
-    expect(byId('backlog').desc).toBe('STARVATION で深度25に到達する');
+    expect(byId('safe_harbor').desc).toBe('シンギュラリティミッション QUARANTINE で深度25に到達する');
+    expect(byId('backlog').desc).toBe('シンギュラリティミッション STARVATION で深度25に到達する');
     s.sing.best = { entropy: 25, quarantine: 25, deadlock: 25, honeypot: 24 };
     expect(byId('skill_script').check(s)).toBe(false);
     s.sing.best.honeypot = 25;
@@ -79,12 +79,12 @@ describe('実績の条件（2026-12-09 変更分）', () => {
 
   it('16行目（2026-12-10）: 深度1000・ENTROPY 中の威力 1e35・過剰複製10M・ZERO-DAY + を5つ装備', () => {
     const s = sm();
-    s.maxDepth = 999;
-    expect(byId('absolute_zero').check(s)).toBe(false);
     s.maxDepth = 1000;
+    expect(byId('absolute_zero').check(s)).toBe(false);
+    s.maxDepth = 1001;
     expect(byId('absolute_zero').check(s)).toBe(true);
 
-    expect(byId('solitude').desc).toBe('ENTROPY 中に、ボールの威力を 1e35 にする');
+    expect(byId('solitude').desc).toBe('シンギュラリティミッション ENTROPY 中に、ボールの威力を 1e35 にする');
     s.stats.entropyPowerLog = 34.9;
     expect(byId('solitude').check(s)).toBe(false);
     s.stats.entropyPowerLog = 35;
