@@ -211,6 +211,8 @@ export class StageSim {
     const st = this.stats;
     let m = st.powerMult;
     if (this.boss) m += st.bossPowerPct;
+    // Rootkit: ボス戦と通常ミッション（this.mission があるのは通常ミッションのステージだけ）
+    if (this.boss || this.mission) m += st.bossMissionPowerPct;
     if (this.trace < 0.3) m += st.lowTracePowerPct;
     if (this.trace > 0.75) m += st.highTracePowerPct;
     // Persistence+: ゲージが戻ったあとは威力が上がる

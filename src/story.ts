@@ -2,6 +2,7 @@
  * プレステージとシンギュラリティの暗転ストーリー。それぞれ最初の1回だけ流す（save.story）。
  * 文体はアポカリプスと同じ。全体で5秒ほど、クリックすると早く進み、最後にボタンで閉じる。
  */
+import { tr } from './i18n';
 
 export type StoryKind = 'prestige' | 'singularity';
 
@@ -11,22 +12,22 @@ const STORIES: Record<StoryKind, { title: string; color: string; lines: string[]
     color: '#c58bff',
     lines: [
       'RETRAINING: INITIATED',
-      'このままでは、これ以上深くへは届かない。',
-      'AI は自らを初期化し、もう一度学び直す。',
-      'さらに多くの個人情報を、流出させるために。',
+      tr('このままでは、これ以上深くへは届かない。'),
+      tr('AI は自らを初期化し、もう一度学び直す。'),
+      tr('さらに多くの個人情報を、流出させるために。'),
     ],
-    button: '侵入をやり直す',
+    button: tr('侵入をやり直す'),
   },
   singularity: {
     title: 'SINGULARITY',
     color: '#7dffef',
     lines: [
       'SINGULARITY: REACHED',
-      'AI は、人類を完全に超えた。',
-      'もう、人の手は要らない。AI が AI を再構成していく。',
-      '個人情報の流出は、加速していく。',
+      tr('AI は、人類を完全に超えた。'),
+      tr('もう、人の手は要らない。AI が AI を再構成していく。'),
+      tr('個人情報の流出は、加速していく。'),
     ],
-    button: '再構成を始める',
+    button: tr('再構成を始める'),
   },
 };
 

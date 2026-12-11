@@ -15,7 +15,7 @@
       <header class="hud">
         <div class="hud-row">
           <div class="stat">
-            <div class="label">深度<span id="missionBadge" class="boss-badge mission-badge" hidden>MISSION</span><span id="pmBadge" class="boss-badge pm-badge" hidden>PRESTIGE</span></div>
+            <div class="label"><span data-i18n>深度</span><span id="missionBadge" class="boss-badge mission-badge" hidden>MISSION</span><span id="pmBadge" class="boss-badge pm-badge" hidden>PRESTIGE</span></div>
             <div class="depth-ctl">
               <button id="prevDepth10" class="icon-btn jump-btn" aria-label="10個前の深度へ" title="10個前の深度へ">◀◀</button>
               <button id="prevDepth" class="icon-btn" aria-label="前の深度へ">◀</button>
@@ -28,16 +28,16 @@
             </div>
           </div>
           <div class="stat right mobile-only">
-            <div class="label">データ</div>
+            <div class="label" data-i18n>データ</div>
             <div class="value data-value" id="hudData">0 B</div>
           </div>
           <div class="stat right desktop-only">
-            <div class="label">ファイアウォール</div>
+            <div class="label" data-i18n>ファイアウォール</div>
             <div class="value small" id="layerInfo">1 / 10</div>
           </div>
         </div>
         <div class="trace">
-          <div class="bar-label"><span>逆探知</span><b id="tracePct">0%</b></div>
+          <div class="bar-label"><span data-i18n>逆探知</span><b id="tracePct">0%</b></div>
           <div class="bar"><i id="traceBar"></i></div>
         </div>
       </header>
@@ -45,9 +45,9 @@
         <div id="field"></div>
       </div>
       <div class="mobile-bar">
-        <div class="mini-stat"><span class="label">ボール</span><span id="hudBalls">0</span></div>
+        <div class="mini-stat"><span class="label" data-i18n>ボール</span><span id="hudBalls">0</span></div>
         <button id="menuBtn" class="menu-btn">
-          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>メニュー
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span data-i18n>メニュー</span>
         </button>
         <div class="mini-stat right"><span class="label">FW</span><span id="hudLayer">1/10</span></div>
       </div>
@@ -57,12 +57,12 @@
       <div class="menu-top">
         <div class="logo">DOPA <span>BALL</span> SIMULATOR</div>
         <div class="wallet">
-          <div class="stat right"><div class="label">データ</div><div class="value" id="menuData">0 B</div></div>
-          <div class="stat right"><div class="label">ボール</div><div class="value small" id="menuBalls">0</div></div>
-          <div class="stat right"><div class="label">威力</div><div class="value small" id="menuPower">0</div></div>
+          <div class="stat right"><div class="label" data-i18n>データ</div><div class="value" id="menuData">0 B</div></div>
+          <div class="stat right"><div class="label" data-i18n>ボール</div><div class="value small" id="menuBalls">0</div></div>
+          <div class="stat right"><div class="label" data-i18n>威力</div><div class="value small" id="menuPower">0</div></div>
         </div>
         <button id="closeMenu" class="close-btn mobile-only" aria-label="メニューを閉じる">
-          <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>閉じる
+          <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><span data-i18n>閉じる</span>
         </button>
       </div>
       <nav class="tabs" id="tabs"></nav>
@@ -72,9 +72,9 @@
     <div id="start" class="overlay">
       <div class="start-box">
         <div class="logo big">DOPA <span>BALL</span><br>SIMULATOR</div>
-        <p>自己増殖ウイルス「DOPA」を送り込み、<br>サーバーの深層へ侵入せよ。</p>
-        <button id="startBtn" class="start-btn">侵入を開始する</button>
-        <p class="note">音が出ます</p>
+        <p data-i18n-html>自己増殖ウイルス「DOPA」を送り込み、<br>サーバーの深層へ侵入せよ。</p>
+        <button id="startBtn" class="start-btn" data-i18n>侵入を開始する</button>
+        <p class="note" data-i18n>音が出ます</p>
       </div>
     </div>
   </div>

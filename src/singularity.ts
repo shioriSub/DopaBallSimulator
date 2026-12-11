@@ -16,6 +16,7 @@ import { PMISSIONS, resetRun, syncPrestige, type PMissionId, type ResetResult } 
 import type { SaveData } from './save';
 import { QUARANTINE_BOSS_LAYERS, QUARANTINE_LAYERS } from './stage';
 import { UPGRADES } from './upgrades';
+import { tr } from './i18n';
 
 // ---------- 実績の id（効果を持つもの） ----------
 
@@ -72,10 +73,10 @@ export function canSingularity(save: SaveData): boolean {
 
 /** シンギュラリティできないときの理由 */
 export function singBlocker(save: SaveData): string {
-  if (save.prestige.mission) return 'プレステージミッションに挑戦中はできません';
-  if (save.sing.mission) return 'シンギュラリティミッションに挑戦中はできません';
-  if (save.missions.active) return 'ミッションに挑戦中はできません';
-  if (save.sing.runKeys < SING_KEYS) return `この周回でキーを累計 ${SING_KEYS.toLocaleString()} 個手に入れるとできます`;
+  if (save.prestige.mission) return tr('プレステージミッションに挑戦中はできません');
+  if (save.sing.mission) return tr('シンギュラリティミッションに挑戦中はできません');
+  if (save.missions.active) return tr('ミッションに挑戦中はできません');
+  if (save.sing.runKeys < SING_KEYS) return tr('この周回でキーを累計 {0} 個手に入れるとできます', SING_KEYS.toLocaleString());
   return '';
 }
 
@@ -122,10 +123,10 @@ export function doSingularity(save: SaveData, rand: () => number = Math.random):
 
 /** ボタン1〜3の条件（n = そのボタンで手に入れた数） */
 export const TOKEN_BUTTONS = [
-  { name: 'データ', need: (n: number) => 1e30 * Math.pow(1000, n), have: (s: SaveData) => s.data },
-  { name: 'キー', need: (n: number) => 20000 * Math.pow(3, n), have: (s: SaveData) => s.prestige.keys },
+  { name: tr('データ'), need: (n: number) => 1e30 * Math.pow(1000, n), have: (s: SaveData) => s.data },
+  { name: tr('キー'), need: (n: number) => 20000 * Math.pow(3, n), have: (s: SaveData) => s.prestige.keys },
   // 1回 → 2回 → 4回 → 7回 → 11回 …（必要な回数の増え方を1ずつ大きくする）
-  { name: 'シンギュラリティ', need: (n: number) => 1 + (n * (n + 1)) / 2, have: (s: SaveData) => s.sing.count },
+  { name: tr('シンギュラリティ'), need: (n: number) => 1 + (n * (n + 1)) / 2, have: (s: SaveData) => s.sing.count },
 ] as const;
 
 export function tokenNeed(save: SaveData, i: number): number {
@@ -186,25 +187,25 @@ export const parallelizeMult = (save: SaveData) => 1 + 0.1 * Math.floor(Math.max
 export const selfImproveMult = (save: SaveData) => Math.pow(1 + save.sing.count, 3);
 const fmtPromptMult = (v: number) => (v >= 1e6 ? v.toExponential(2).replace('e+', 'e') : String(Math.round(v * 100) / 100));
 
-export const PROMPT_ROWS =['ノーマルプロンプト', 'プレステージプロンプト', 'シンギュラリティプロンプト'];
+export const PROMPT_ROWS = [tr('ノーマルプロンプト'), tr('プレステージプロンプト'), tr('シンギュラリティプロンプト')];
 /** 行ごとの最初のコスト */
 export const PROMPT_BASE_COST = [1, 3, 5];
 /** 1つ割り当てるごとに、ほかの行のコストがこれだけ上がる */
 export const PROMPT_COST_STEP = 2;
 
 export const PROMPTS: PromptDef[] = [
-  { id: 'amplify', row: 0, name: 'AMPLIFY', sub: '増幅', desc: 'ボール威力 ×100' },
-  { id: 'summarize', row: 0, name: 'SUMMARIZE', sub: '要約', desc: '獲得データ量 ×100' },
-  { id: 'parallelize', row: 0, name: 'PARALLELIZE', sub: '並列化', desc: '今までに手に入れたデータの累計の桁数1つごとに、初期ボール数・増殖数 +10%', now: (s) => `今 ×${fmtPromptMult(parallelizeMult(s))}` },
-  { id: 'finetune', row: 0, name: 'FINE-TUNE', sub: '微調整', desc: '強化「衝突ごとの威力上昇」で得られる値を2乗する（100以下のときは ×100。Daemon で足される分にはかからない）' },
-  { id: 'distill', row: 1, name: 'DISTILL', sub: '蒸留', desc: 'もらえるキーが 1.5 乗' },
-  { id: 'cot', row: 1, name: 'CHAIN OF THOUGHT', sub: '思考の連鎖', desc: 'クリティカルのダメージ倍率 ×3、ダブルクリティカル率 +20%' },
-  { id: 'simulation', row: 1, name: 'SIMULATION', sub: 'シミュレーション', desc: '効果の計算に使うプレステージ回数が64倍になる（実績や表示の回数は変わらない）' },
-  { id: 'batch', row: 1, name: 'BATCH', sub: 'バッチ処理', desc: 'アップデートの時間が半分になる（パッチを当てる速さ ×2）' },
-  { id: 'selfimprove', row: 2, name: 'SELF-IMPROVE', sub: '自己改善', desc: 'ボール威力 ×(1 + シンギュラリティ回数)³', now: (s) => `今 ×${fmtPromptMult(selfImproveMult(s))}` },
-  { id: 'attention', row: 2, name: 'ATTENTION', sub: '注意機構', desc: 'プレステージスキルの4行目の効果が1.5倍になる' },
-  { id: 'pruning', row: 2, name: 'PRUNING', sub: '剪定', desc: 'アップデートに必要なパッチの数 ÷ √(1 + プレステージ回数 ÷ 64)' },
-  { id: 'deeplearning', row: 2, name: 'DEEP LEARNING', sub: '深層学習', desc: '深度が深いほど獲得データ量が増える（深度200まで ×(1 + 深度 ÷ 100)、その先は ×3 × 1.1^(深度 − 200)）' },
+  { id: 'amplify', row: 0, name: 'AMPLIFY', sub: tr('増幅'), desc: tr('ボール威力 ×100') },
+  { id: 'summarize', row: 0, name: 'SUMMARIZE', sub: tr('要約'), desc: tr('獲得データ量 ×100') },
+  { id: 'parallelize', row: 0, name: 'PARALLELIZE', sub: tr('並列化'), desc: tr('今までに手に入れたデータの累計の桁数1つごとに、初期ボール数・増殖数 +10%'), now: (s) => tr('今 ×{0}', fmtPromptMult(parallelizeMult(s))) },
+  { id: 'finetune', row: 0, name: 'FINE-TUNE', sub: tr('微調整'), desc: tr('強化「衝突ごとの威力上昇」で得られる値を2乗する（100以下のときは ×100。Daemon で足される分にはかからない）') },
+  { id: 'distill', row: 1, name: 'DISTILL', sub: tr('蒸留'), desc: tr('もらえるキーが 1.5 乗') },
+  { id: 'cot', row: 1, name: 'CHAIN OF THOUGHT', sub: tr('思考の連鎖'), desc: tr('クリティカルのダメージ倍率 ×3、ダブルクリティカル率 +20%') },
+  { id: 'simulation', row: 1, name: 'SIMULATION', sub: tr('シミュレーション'), desc: tr('効果の計算に使うプレステージ回数が64倍になる（実績や表示の回数は変わらない）') },
+  { id: 'batch', row: 1, name: 'BATCH', sub: tr('バッチ処理'), desc: tr('アップデートの時間が半分になる（パッチを当てる速さ ×2）') },
+  { id: 'selfimprove', row: 2, name: 'SELF-IMPROVE', sub: tr('自己改善'), desc: tr('ボール威力 ×(1 + シンギュラリティ回数)³'), now: (s) => tr('今 ×{0}', fmtPromptMult(selfImproveMult(s))) },
+  { id: 'attention', row: 2, name: 'ATTENTION', sub: tr('注意機構'), desc: tr('プレステージスキルの4行目の効果が1.5倍になる') },
+  { id: 'pruning', row: 2, name: 'PRUNING', sub: tr('剪定'), desc: tr('アップデートに必要なパッチの数 ÷ √(1 + プレステージ回数 ÷ 64)') },
+  { id: 'deeplearning', row: 2, name: 'DEEP LEARNING', sub: tr('深層学習'), desc: tr('深度が深いほど獲得データ量が増える（深度200まで ×(1 + 深度 ÷ 100)、その先は ×3 × 1.1^(深度 − 200)）') },
 ];
 export const PROMPT_BY_ID = Object.fromEntries(PROMPTS.map((p) => [p.id, p])) as Record<PromptId, PromptDef>;
 
@@ -225,10 +226,10 @@ export const freeTokens = (save: SaveData) => save.sing.tokens - save.sing.spent
 
 /** 空いているトークンで割り当てる（リセットは起きない）。できないときは理由を返す */
 export function assignPrompt(save: SaveData, id: PromptId): string | null {
-  if (!promptsUnlocked(save)) return 'まだ解放されていません';
-  if (hasPrompt(save, id)) return 'すでに割り当てています';
+  if (!promptsUnlocked(save)) return tr('まだ解放されていません');
+  if (hasPrompt(save, id)) return tr('すでに割り当てています');
   const cost = promptCost(save, PROMPT_BY_ID[id].row);
-  if (freeTokens(save) < cost) return `トークンが足りません（${cost} 必要）`;
+  if (freeTokens(save) < cost) return tr('トークンが足りません（{0} 必要）', cost);
   save.sing.spent += cost;
   save.sing.prompts.push(id);
   syncPrestige(save);
@@ -290,28 +291,28 @@ export const SM_CHAIN_DEPTH = 25;
 
 export const SMISSIONS: SMissionDef[] = [
   {
-    id: 'entropy', name: 'ENTROPY', sub: 'エントロピー',
-    debuff: `ダメージが ${ENTROPY_EXP} 乗になる（クリティカルや層への倍率をかけたあとの、最終的なダメージにかかる）`,
-    effect: (d) => `ボール威力 ×(1 + ${d})² = ×${fmtBig((1 + d) ** 2)}`,
+    id: 'entropy', name: 'ENTROPY', sub: tr('エントロピー'),
+    debuff: tr('ダメージが {0} 乗になる（クリティカルや層への倍率をかけたあとの、最終的なダメージにかかる）', ENTROPY_EXP),
+    effect: (d) => tr('ボール威力 ×(1 + {0})² = ×{1}', d, fmtBig((1 + d) ** 2)),
     icon: '<path d="M4 18c3-8 5 4 8-4s5 4 8-6"/><circle cx="6" cy="6" r="1.5"/><circle cx="18" cy="19" r="1.5"/>',
   },
   {
-    id: 'quarantine', name: 'QUARANTINE', sub: '隔離',
+    id: 'quarantine', name: 'QUARANTINE', sub: tr('隔離'),
     // 弱体化は通常のステージだけ（通常ミッションのステージは変わらない）
-    debuff: `ファイアウォールが ${QUARANTINE_LAYERS} 枚（ボス戦は ${QUARANTINE_BOSS_LAYERS} 枚、通常ミッションは ${QUARANTINE_LAYERS} 枚）になるが、耐久値が${QUARANTINE_HP_DEPTH}階層分深いものになる`,
-    effect: (d) => `初期ボール数 +${d} 個、増殖数 +${Math.floor(d / 10)} 個`,
+    debuff: tr('ファイアウォールが {0} 枚（ボス戦は {1} 枚、通常ミッションは {0} 枚）になるが、耐久値が{2}階層分深いものになる', QUARANTINE_LAYERS, QUARANTINE_BOSS_LAYERS, QUARANTINE_HP_DEPTH),
+    effect: (d) => tr('初期ボール数 +{0} 個、増殖数 +{1} 個', d, Math.floor(d / 10)),
     icon: '<rect x="4" y="4" width="16" height="16"/><circle cx="12" cy="12" r="3"/><path d="M4 9h3M17 15h3"/>',
   },
   {
-    id: 'deadlock', name: 'STARVATION', sub: '資源枯渇',
-    debuff: `ボールがファイアウォールに当たるたびに消え、ファイアウォールの耐久値が${STARVATION_HP_DEPTH}階層分深いものになる`,
-    effect: (d) => `データで買う強化のレベル1つごとに、獲得データ量 +${fmtPct(d / 100)}%`,
+    id: 'deadlock', name: 'STARVATION', sub: tr('資源枯渇'),
+    debuff: tr('ボールがファイアウォールに当たるたびに消え、ファイアウォールの耐久値が{0}階層分深いものになる', STARVATION_HP_DEPTH),
+    effect: (d) => tr('データで買う強化のレベル1つごとに、獲得データ量 +{0}%', fmtPct(d / 100)),
     icon: '<circle cx="8" cy="12" r="4"/><circle cx="16" cy="12" r="4"/><path d="M8 8l8 8M16 8l-8 8"/>',
   },
   {
-    id: 'honeypot', name: 'HONEYPOT', sub: 'ハニーポット',
-    debuff: `ボールがファイアウォールに当たるたびに逆探知ゲージが${HONEYPOT_TRACE_PER_HIT * 100}%進む。ファイアウォールの耐久値が${HONEYPOT_HP_DEPTH}層分深いものになる`,
-    effect: (d) => `アップデートの速度 +${d}%`,
+    id: 'honeypot', name: 'HONEYPOT', sub: tr('ハニーポット'),
+    debuff: tr('ボールがファイアウォールに当たるたびに逆探知ゲージが{0}%進む。ファイアウォールの耐久値が{1}層分深いものになる', HONEYPOT_TRACE_PER_HIT * 100, HONEYPOT_HP_DEPTH),
+    effect: (d) => tr('アップデートの速度 +{0}%', d),
     icon: '<path d="M7 7h10l2 4-2 9H7l-2-9z"/><path d="M9 4h6M12 11v5"/>',
   },
 ];
@@ -389,19 +390,19 @@ export const freeCompute = (save: SaveData) => computeTotal(save) - computeUsed(
 
 /** 通常ミッションのオートマトンを1レベル分作る（レベル1から順に） */
 export function buildNormalAutomaton(save: SaveData, id: MissionId): string | null {
-  if (!promptsUnlocked(save)) return 'まだ解放されていません';
+  if (!promptsUnlocked(save)) return tr('まだ解放されていません');
   const a = save.sing.automaton;
-  if (a.normal[id] >= 5) return 'すべてのレベルを作りました';
-  if (freeCompute(save) < 1) return 'コンピュートが足りません';
+  if (a.normal[id] >= 5) return tr('すべてのレベルを作りました');
+  if (freeCompute(save) < 1) return tr('コンピュートが足りません');
   a.normal[id]++;
   return null;
 }
 
 export function buildPMissionAutomaton(save: SaveData, id: PMissionId): string | null {
-  if (!promptsUnlocked(save)) return 'まだ解放されていません';
+  if (!promptsUnlocked(save)) return tr('まだ解放されていません');
   const a = save.sing.automaton;
-  if (a.prestige.includes(id)) return 'すでに作りました';
-  if (freeCompute(save) < AUTOMATON_PM_COST) return `コンピュートが足りません（${AUTOMATON_PM_COST} 必要）`;
+  if (a.prestige.includes(id)) return tr('すでに作りました');
+  if (freeCompute(save) < AUTOMATON_PM_COST) return tr('コンピュートが足りません（{0} 必要）', AUTOMATON_PM_COST);
   a.prestige.push(id);
   return null;
 }
@@ -525,7 +526,7 @@ function rangeText(a: string, b: string): string {
   while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
   while (j > 0 && /[0-9.,%A-Za-z]/.test(a[a.length - j])) j--;
   const tail = a.slice(a.length - j);
-  return `${a.slice(0, i)}${a.slice(i, a.length - j)} 〜 ${b.slice(i, b.length - j)}${tail}`;
+  return `${a.slice(0, i)}${a.slice(i, a.length - j)}${tr(' 〜 ')}${b.slice(i, b.length - j)}${tail}`;
 }
 
 /**
@@ -542,7 +543,7 @@ export function updatePreview(item: AddonItem): string[] {
     const bv = b.values[item.rarity - 2];
     lines.push(b.fixed ? b.text(bv) : rangeText(b.text(bv * ROLL_MIN), b.text(bv * ROLL_MAX)));
   }
-  if (item.extras.length > 0) lines.push('追加効果はなくなります');
+  if (item.extras.length > 0) lines.push(tr('追加効果はなくなります'));
   return lines;
 }
 
@@ -554,13 +555,13 @@ export function patchProgress(save: SaveData, slot: UpdateSlot): number {
 
 /** インベントリのアドオンをアップデート枠に入れる */
 export function startUpdate(save: SaveData, uid: number, slot: number): string | null {
-  if (slot < 0 || slot >= updateSlotCount(save)) return 'そのアップデート枠は使えません';
-  if (save.sing.updates[slot]) return 'そのアップデート枠は使用中です';
+  if (slot < 0 || slot >= updateSlotCount(save)) return tr('そのアップデート枠は使えません');
+  if (save.sing.updates[slot]) return tr('そのアップデート枠は使用中です');
   const st = save.addons;
   const item = st.items.find((i) => i.uid === uid);
-  if (!item) return 'アドオンが見つかりません';
-  if (st.equipped.includes(uid)) return '装備中のアドオンは外してから入れてください';
-  if (!canUpdateItem(item)) return item.plus ? '+ のアドオンはアップデートできません' : 'COMMON と RARE はアップデートできません';
+  if (!item) return tr('アドオンが見つかりません');
+  if (st.equipped.includes(uid)) return tr('装備中のアドオンは外してから入れてください');
+  if (!canUpdateItem(item)) return item.plus ? tr('+ のアドオンはアップデートできません') : tr('COMMON と RARE はアップデートできません');
   st.items = st.items.filter((i) => i.uid !== uid);
   save.sing.updates[slot] = { item, done: 0, t: 0, ready: false };
   return null;
@@ -571,7 +572,7 @@ export function takeUpdate(save: SaveData, slot: number): string | null {
   const u = save.sing.updates[slot];
   if (!u) return null;
   const st = save.addons;
-  if (inventory(st).length >= st.capacity) return 'インベントリがいっぱいです';
+  if (inventory(st).length >= st.capacity) return tr('インベントリがいっぱいです');
   st.items.push(u.item);
   save.sing.updates[slot] = null;
   return null;

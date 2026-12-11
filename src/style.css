@@ -199,8 +199,15 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 }
 .slot .addon { width: 52px; height: 52px; }
 .addon svg { width: 24px; height: 24px; fill: none; stroke: var(--rc); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px var(--rc)); pointer-events: none; }
-.addon.r3, .addon.r4 { animation: rare-shine 2.4s ease-in-out infinite; }
-@keyframes rare-shine { 50% { box-shadow: inset 0 0 14px var(--rc), 0 0 10px color-mix(in srgb, var(--rc) 60%, transparent); } }
+/* LEGENDARY・ZERO-DAY の光。box-shadow を直接動かすと毎フレーム描き直しになって重い（35個で 144fps → 68fps）ため、
+   光を重ねた別の層を用意して不透明度だけを動かす（描き直しが要らない） */
+.addon.r3, .addon.r4 { isolation: isolate; }
+.addon.r3::before, .addon.r4::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 14px var(--rc), 0 0 10px color-mix(in srgb, var(--rc) 60%, transparent);
+  animation: rare-shine 2.4s ease-in-out infinite;
+}
+@keyframes rare-shine { 50% { opacity: 1; } }
 .addon.selected { outline: 2px solid #fff; outline-offset: 2px; }
 .addon.dragging { opacity: .3; }
 .addon.ghost { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; opacity: .9; cursor: grabbing; }
@@ -383,6 +390,16 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .codex-values { justify-self: start; border-collapse: collapse; font-size: 12px; margin-top: 2px; }
 .codex-values th { text-align: left; font-weight: 500; font-size: 10px; letter-spacing: .06em; padding: 2px 10px 2px 0; white-space: nowrap; vertical-align: top; }
 .codex-values td { padding: 2px 0; color: var(--text); }
+/* 辞典 */
+.glossary { display: grid; gap: 8px; margin-top: 8px; }
+.gl-cat { font-size: 11px; letter-spacing: .12em; color: var(--accent); margin-top: 8px; padding-bottom: 3px; border-bottom: 1px solid var(--line-soft); }
+.gl-term { display: grid; gap: 5px; padding: 10px; border: 1px solid var(--line-soft); background: rgba(3, 8, 20, .5); }
+.gl-name { font-size: 14px; font-weight: 700; color: var(--text); }
+.gl-row { display: flex; gap: 8px; align-items: baseline; }
+.gl-row p { margin: 0; font-size: 12px; line-height: 1.6; color: var(--text); }
+.gl-row.lore p { color: var(--muted); }
+.gl-tag { flex: none; width: 38px; font-family: var(--num); font-size: 9px; letter-spacing: .08em; color: var(--good); }
+.gl-row.lore .gl-tag { color: #c58bff; }
 /* 強化されたアドオン（+）は右上に印を付ける */
 .addon { position: relative; }
 .addon.plus::after {

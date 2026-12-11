@@ -17,6 +17,7 @@ import {
   singMods, singMults,
 } from './singularity';
 import { emptyLevels, UPGRADES, type Levels } from './upgrades';
+import { tr } from './i18n';
 
 /** プレステージできる深度（この深度に到達していればよい） */
 export const PRESTIGE_DEPTH = 101;
@@ -47,24 +48,25 @@ const COST_BY_DIST = [1, 6, 15, 40, 100, 250, 600];
 const REPEAT_COST_GROWTH = 2;
 
 export const NODES: NodeDef[] = [
-  { id: 'n11', row: 0, col: 0, name: '増殖する経験', desc: () => 'プレステージ1回ごとに、ボール威力 +100%（掛け算で別にかける）', now: (s) => `今 ×${fmtMult(prestigeCountMult(s))}` },
-  { id: 'n12', row: 0, col: 1, name: '置き土産', desc: () => '装備中のアドオンがプレステージで消えない' },
-  { id: 'n13', row: 0, col: 2, name: '太い回線', desc: () => 'プレステージ1回ごとに、獲得データ量 +100%（掛け算で別にかける）', now: (s) => `今 ×${fmtMult(prestigeCountMult(s))}` },
-  { id: 'n14', row: 0, col: 3, name: '先行投資', desc: () => 'データで買う強化の値段が10分の1' },
-  { id: 'n21', row: 1, col: 0, name: '初動加速', desc: () => '初期ボール数 ×3' },
-  { id: 'n22', row: 1, col: 1, name: '目利き', desc: () => 'アドオンのドロップ率 +10pt' },
-  { id: 'n23', row: 1, col: 2, name: '資産運用', desc: () => '所持データの桁数1つごとに、獲得データ量 +20%', now: (s) => `今 +${fmtMult(assetPct(s) * 100)}%` },
-  { id: 'n24', row: 1, col: 3, name: '予備のフラグメント', desc: () => 'フラグメントがプレステージで消えない' },
-  { id: 'n31', row: 2, col: 0, name: '熟練', desc: () => 'データで買う強化のレベルの合計1つごとに、ボール威力 +1%（掛け算で別にかける）', now: (s) => `今 ×${fmtMult(masteryMult(s))}` },
-  { id: 'n32', row: 2, col: 1, name: '経験の蓄積', desc: () => 'この周回で壊したファイアウォール100枚ごとに、衝突ごとの威力上昇 +10%', now: (s) => `今 ×${fmtMult(layersMult(s))}` },
-  { id: 'n33', row: 2, col: 2, name: '合鍵', desc: () => 'もらえるキー ×2' },
-  { id: 'n34', row: 2, col: 3, name: '飽和攻撃', desc: () => '過剰複製の倍率 +100%' },
-  { id: 'n41', row: 3, col: 0, name: '侵入経験', desc: (lv, a = 1) => `ボール威力 ×${2 * a}（今 ×${fmtMult((2 * a) ** lv)}）` },
-  { id: 'n42', row: 3, col: 1, name: '多重攻撃', desc: (lv, a = 1) => `増殖数 +${50 * a}%（今 +${50 * a * lv}%）` },
-  { id: 'n43', row: 3, col: 2, name: '鍵の複製', desc: (lv, a = 1) => `もらえるキー +${50 * a}%（今 +${50 * a * lv}%）` },
-  { id: 'n44', row: 3, col: 3, name: '共振', desc: (lv, a = 1) => `衝突ごとの威力上昇 ×${2 * a}（今 ×${fmtMult((2 * a) ** lv)}）` },
+  { id: 'n11', row: 0, col: 0, name: tr('増殖する経験'), desc: () => tr('プレステージ1回ごとに、ボール威力 +100%（掛け算で別にかける）'), now: (s) => nowMult(prestigeCountMult(s)) },
+  { id: 'n12', row: 0, col: 1, name: tr('置き土産'), desc: () => tr('装備中のアドオンがプレステージで消えない') },
+  { id: 'n13', row: 0, col: 2, name: tr('太い回線'), desc: () => tr('プレステージ1回ごとに、獲得データ量 +100%（掛け算で別にかける）'), now: (s) => nowMult(prestigeCountMult(s)) },
+  { id: 'n14', row: 0, col: 3, name: tr('先行投資'), desc: () => tr('データで買う強化の値段が10分の1') },
+  { id: 'n21', row: 1, col: 0, name: tr('初動加速'), desc: () => tr('初期ボール数 ×3') },
+  { id: 'n22', row: 1, col: 1, name: tr('目利き'), desc: () => tr('アドオンのドロップ率 +10pt') },
+  { id: 'n23', row: 1, col: 2, name: tr('資産運用'), desc: () => tr('所持データの桁数1つごとに、獲得データ量 +20%'), now: (s) => tr('今 +{0}%', fmtMult(assetPct(s) * 100)) },
+  { id: 'n24', row: 1, col: 3, name: tr('予備のフラグメント'), desc: () => tr('フラグメントがプレステージで消えない') },
+  { id: 'n31', row: 2, col: 0, name: tr('熟練'), desc: () => tr('データで買う強化のレベルの合計1つごとに、ボール威力 +1%（掛け算で別にかける）'), now: (s) => nowMult(masteryMult(s)) },
+  { id: 'n32', row: 2, col: 1, name: tr('経験の蓄積'), desc: () => tr('この周回で壊したファイアウォール100枚ごとに、衝突ごとの威力上昇 +10%'), now: (s) => nowMult(layersMult(s)) },
+  { id: 'n33', row: 2, col: 2, name: tr('合鍵'), desc: () => tr('もらえるキー ×2') },
+  { id: 'n34', row: 2, col: 3, name: tr('飽和攻撃'), desc: () => tr('過剰複製の倍率 +100%') },
+  { id: 'n41', row: 3, col: 0, name: tr('侵入経験'), desc: (lv, a = 1) => tr('ボール威力 ×{0}（今 ×{1}）', 2 * a, fmtMult((2 * a) ** lv)) },
+  { id: 'n42', row: 3, col: 1, name: tr('多重攻撃'), desc: (lv, a = 1) => tr('増殖数 +{0}%（今 +{1}%）', 50 * a, 50 * a * lv) },
+  { id: 'n43', row: 3, col: 2, name: tr('鍵の複製'), desc: (lv, a = 1) => tr('もらえるキー +{0}%（今 +{1}%）', 50 * a, 50 * a * lv) },
+  { id: 'n44', row: 3, col: 3, name: tr('共振'), desc: (lv, a = 1) => tr('衝突ごとの威力上昇 ×{0}（今 ×{1}）', 2 * a, fmtMult((2 * a) ** lv)) },
 ];
 const fmtMult = (v: number) => (v >= 1e6 ? v.toExponential(2).replace('e+', 'e') : String(Math.round(v * 100) / 100));
+const nowMult = (v: number) => tr('今 ×{0}', fmtMult(v));
 
 /** ATTENTION（プロンプト）で、4行目の効果が1.5倍 */
 export function attentionMult(save: SaveData): number {
@@ -103,10 +105,10 @@ export function nodeMaxed(save: SaveData, id: NodeId): boolean {
 
 /** 買えないときは理由を返す */
 export function buyNode(save: SaveData, id: NodeId): string | null {
-  if (!nodeOpen(save, id)) return '隣のマスを先に買う必要があります';
-  if (nodeMaxed(save, id)) return 'これ以上強化できません';
+  if (!nodeOpen(save, id)) return tr('隣のマスを先に買う必要があります');
+  if (nodeMaxed(save, id)) return tr('これ以上強化できません');
   const cost = nodeCost(save, id);
-  if (save.prestige.keys < cost) return `キーが足りません（${cost} 必要）`;
+  if (save.prestige.keys < cost) return tr('キーが足りません（{0} 必要）', cost);
   save.prestige.keys -= cost;
   save.prestige.nodes[id] = nodeLevel(save, id) + 1;
   // WARM START の条件（自動購入も数える）
@@ -284,40 +286,40 @@ export const ZERO_TRUST_DEPTH = 50;
 
 export const PMISSIONS: PMissionDef[] = [
   {
-    id: 'manual', name: 'DATA LEAK', sub: '情報漏洩',
-    debuff: `手に入るデータが ${1 / LEAK_DATA_MULT} 分の1になる`, reward: '強化の自動購入が解放される',
+    id: 'manual', name: 'DATA LEAK', sub: tr('情報漏洩'),
+    debuff: tr('手に入るデータが {0} 分の1になる', 1 / LEAK_DATA_MULT), reward: tr('強化の自動購入が解放される'),
     icon: '<path d="M12 3c-3 4-6 7.5-6 11a6 6 0 0 0 12 0c0-3.5-3-7-6-11z"/><path d="M10 15a2 2 0 0 0 2 2"/>',
   },
   {
-    id: 'thin', name: 'THIN CLIENT', sub: '軽量端末',
-    debuff: 'アドオンの装備スロットが2つになる', reward: 'プレステージのとき、RARE 以下のアドオンが消えない',
+    id: 'thin', name: 'THIN CLIENT', sub: tr('軽量端末'),
+    debuff: tr('アドオンの装備スロットが2つになる'), reward: tr('プレステージのとき、RARE 以下のアドオンが消えない'),
     icon: '<rect x="7" y="2" width="10" height="20" rx="1"/><path d="M11 18h2"/>',
   },
   {
-    id: 'scrap', name: 'FIRMWARE LOCK', sub: '書き換え禁止',
-    debuff: '強化「ボール威力」と「獲得データ量」のレベルを上げられない', reward: 'プレステージのとき、EPIC 以上のアドオンが消えない',
+    id: 'scrap', name: 'FIRMWARE LOCK', sub: tr('書き換え禁止'),
+    debuff: tr('強化「ボール威力」と「獲得データ量」のレベルを上げられない'), reward: tr('プレステージのとき、EPIC 以上のアドオンが消えない'),
     icon: '<rect x="4" y="11" width="16" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M9 16h6"/>',
   },
   {
-    id: 'amnesia', name: 'DEJA VU', sub: '既視感',
-    debuff: `通常ミッションのギミックがまとめてかかる（1秒に ${DEJA_VU_GIMMICK.ballLossPerSec} 個ボールが消える・層が1秒ごとに最大耐久値の ${DEJA_VU_GIMMICK.regenPct * 100}% 回復・衝突ごとの威力上昇が ${DEJA_VU_GIMMICK.fixedHitGain} に固定）`,
-    reward: 'プレステージしたとき、それまでにクリアしていた通常ミッションを、もう一度クリアしたことになる（報酬の ZERO-DAY もそのときもらえる）',
+    id: 'amnesia', name: 'DEJA VU', sub: tr('既視感'),
+    debuff: tr('通常ミッションのギミックがまとめてかかる（1秒に {0} 個ボールが消える・層が1秒ごとに最大耐久値の {1}% 回復・衝突ごとの威力上昇が {2} に固定）', DEJA_VU_GIMMICK.ballLossPerSec, DEJA_VU_GIMMICK.regenPct * 100, DEJA_VU_GIMMICK.fixedHitGain),
+    reward: tr('プレステージしたとき、それまでにクリアしていた通常ミッションを、もう一度クリアしたことになる（報酬の ZERO-DAY もそのときもらえる）'),
     icon: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/><path d="M4 4l3 3"/>',
   },
   {
-    id: 'narrow', name: 'NARROW BAND', sub: '狭帯域',
-    debuff: 'ボールの上限が50個になる', reward: '圧縮機能が解放される',
+    id: 'narrow', name: 'NARROW BAND', sub: tr('狭帯域'),
+    debuff: tr('ボールの上限が50個になる'), reward: tr('圧縮機能が解放される'),
     icon: '<path d="M2 12h5l3-6 4 12 3-6h5"/>',
   },
   {
-    id: 'clean', name: 'CHECKSUM', sub: '検査和',
-    debuff: `データで買う強化の合計レベルが ${CHECKSUM_MOD} の倍数でないとき、ボール威力が ${CHECKSUM_EXP} 乗になる`, reward: 'キーで買う強化の4行目を、何度でもレベルを上げられるようになる',
+    id: 'clean', name: 'CHECKSUM', sub: tr('検査和'),
+    debuff: tr('データで買う強化の合計レベルが {0} の倍数でないとき、ボール威力が {1} 乗になる', CHECKSUM_MOD, CHECKSUM_EXP), reward: tr('キーで買う強化の4行目を、何度でもレベルを上げられるようになる'),
     icon: '<rect x="3" y="3" width="18" height="5"/><rect x="3" y="10" width="18" height="3"/><rect x="3" y="15" width="18" height="3"/>',
   },
   {
-    id: 'zerotrust', name: 'ZERO TRUST', sub: 'ゼロトラスト',
-    debuff: `ファイアウォールの耐久値が、${ZERO_TRUST_DEPTH}深度分深いものになる（データは元の深度のまま）`,
-    reward: 'プレステージの自動化が解放される（決めた深度に着くと自動でプレステージする）',
+    id: 'zerotrust', name: 'ZERO TRUST', sub: tr('ゼロトラスト'),
+    debuff: tr('ファイアウォールの耐久値が、{0}深度分深いものになる（データは元の深度のまま）', ZERO_TRUST_DEPTH),
+    reward: tr('プレステージの自動化が解放される（決めた深度に着くと自動でプレステージする）'),
     icon: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M8 12l3 3 5-6"/>',
   },
 ];

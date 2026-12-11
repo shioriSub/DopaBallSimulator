@@ -6,6 +6,7 @@ import { BASE_DROP_RATE, BASE_PERKS, perks } from './addons';
 import { BASE_TRACE_SECONDS } from './config';
 import { Decimal } from './big';
 import { formatBytes, formatNum } from './format';
+import { getLang, LANGS, tr, type Lang } from './i18n';
 import { currentStats, modsOf } from './inventory';
 import { pfx } from './pfx';
 import { COMPRESS_MAX_LEVEL, PMISSION_BY_ID, pmCleared, prestigeMults } from './prestige';
@@ -30,24 +31,33 @@ export interface UiHandlers extends MissionHandlers, PrestigeHandlers, Singulari
   settingsChanged(): void;
   addonsChanged(): void;
   resetSave(): void;
+  /** 言語を切り替える（保存してページを読み込み直す） */
+  changeLanguage(lang: Lang): void;
 }
 
 type TabId = 'upgrade' | 'addon' | 'codex' | 'mission' | 'prestige' | 'singularity' | 'achievement' | 'stats' | 'option';
 
+/** 統計などの区切り */
+const SEP = tr(' ・ ');
+
+/** 実績の row 行目（1 始まり）をそろえると解放 */
+export const rowLock = (row: number) => tr('実績の{0}行目をそろえると解放', row);
+
 /** タブの一覧。lock が文字列を返すあいだは鍵付き（その文字列が解放条件） */
 const TABS: { id: TabId; name: string; lock?: (s: SaveData) => string | null }[] = [
-  { id: 'upgrade', name: '強化' },
-  { id: 'addon', name: 'アドオン', lock: (s) => (s.addons.unlocked ? null : '実績の1行目をそろえると解放') },
-  { id: 'codex', name: '図鑑', lock: (s) => (s.addons.unlocked ? null : '実績の1行目をそろえると解放') },
+  { id: 'upgrade', name: tr('強化') },
+  { id: 'addon', name: tr('アドオン'), lock: (s) => (s.addons.unlocked ? null : rowLock(1)) },
+  // 図鑑のタブは最初から使える（アドオンが解放されるまでは辞典だけ）
+  { id: 'codex', name: tr('図鑑') },
   {
-    id: 'mission', name: 'ミッション',
-    lock: (s) => (s.missionsUnlocked ? null : '実績の2行目をそろえると解放'),
+    id: 'mission', name: tr('ミッション'),
+    lock: (s) => (s.missionsUnlocked ? null : rowLock(2)),
   },
-  { id: 'prestige', name: 'プレステージ', lock: (s) => (s.prestigeUnlocked ? null : '実績の8行目をそろえると解放') },
-  { id: 'singularity', name: 'シンギュラリティ', lock: (s) => (singUnlocked(s) ? null : '実績の11行目をそろえると解放') },
-  { id: 'achievement', name: '実績' },
-  { id: 'stats', name: '統計' },
-  { id: 'option', name: 'オプション' },
+  { id: 'prestige', name: tr('プレステージ'), lock: (s) => (s.prestigeUnlocked ? null : rowLock(8)) },
+  { id: 'singularity', name: tr('シンギュラリティ'), lock: (s) => (singUnlocked(s) ? null : rowLock(11)) },
+  { id: 'achievement', name: tr('実績') },
+  { id: 'stats', name: tr('統計') },
+  { id: 'option', name: tr('オプション') },
 ];
 
 const LOCK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
@@ -133,7 +143,7 @@ export class Ui {
     if (m) {
       // 見出しの横は狭いので短く書き、詳しくは title に出す
       setText(this.el.mission, `${MISSION_BY_ID[m.id].name} Lv${m.diff}`);
-      this.el.mission.title = `ミッション挑戦中: ${MISSION_BY_ID[m.id].name} レベル${m.diff}`;
+      this.el.mission.title = tr('ミッション挑戦中: {0} レベル{1}', MISSION_BY_ID[m.id].name, m.diff);
     }
     // プレステージミッションとシンギュラリティミッションは同時に受けられないので、同じ場所に出す
     const pm = s.prestige.mission ? PMISSION_BY_ID[s.prestige.mission] : null;
@@ -141,10 +151,10 @@ export class Ui {
     this.el.pm.hidden = !pm && !sm;
     if (pm) {
       setText(this.el.pm, pm.name);
-      this.el.pm.title = `プレステージミッション挑戦中: ${pm.debuff}`;
+      this.el.pm.title = tr('プレステージミッション挑戦中: {0}', pm.debuff);
     } else if (sm) {
       setText(this.el.pm, sm.name);
-      this.el.pm.title = `シンギュラリティミッション挑戦中: ${sm.debuff}`;
+      this.el.pm.title = tr('シンギュラリティミッション挑戦中: {0}', sm.debuff);
     }
     this.el.pm.classList.toggle('sm', !pm && !!sm);
     this.el.prev.disabled = s.depth <= 1 || !!m;
@@ -155,7 +165,7 @@ export class Ui {
     if (this.el.loop.classList.contains('on') !== looping) {
       this.el.loop.classList.toggle('on', looping);
       this.el.loop.setAttribute('aria-pressed', String(looping));
-      this.el.loop.title = looping ? 'くり返し中（クリアしても次へ進まない）' : 'クリアしたら次の深度へ進む';
+      this.el.loop.title = looping ? tr('くり返し中（クリアしても次へ進まない）') : tr('クリアしたら次の深度へ進む');
     }
     const layer = `${Math.min(sim.cur + 1, sim.layerCount)} / ${sim.layerCount}`;
     setText(this.el.layerInfo, layer);
@@ -252,7 +262,7 @@ export class Ui {
   private renderUpgrades(): void {
     const head = document.createElement('div');
     head.className = 'panel-head';
-    head.innerHTML = '<h3>強化<span>UPGRADE</span></h3>';
+    head.innerHTML = `<h3>${tr('強化')}<span>UPGRADE</span></h3>`;
     const toggle = document.createElement('div');
     toggle.className = 'buy-toggle';
     for (const m of [1, 10, 'max'] as BuyMode[]) {
@@ -283,7 +293,7 @@ export class Ui {
         <div>
           <div class="name">${def.name}<span class="lv"></span></div>
           <div class="eff"></div>
-          ${def.milestones ? `<div class="mile" title="次の節目（効果${def.milestoneMult ?? 2}倍）まで"><i></i></div>` : ''}
+          ${def.milestones ? `<div class="mile" title="${tr('次の節目（効果{0}倍）まで', def.milestoneMult ?? 2)}"><i></i></div>` : ''}
         </div>
         <button class="buy"></button>`;
       const btn = root.querySelector('button') as HTMLButtonElement;
@@ -321,16 +331,16 @@ export class Ui {
       this.panel.appendChild(row);
     };
     if (pmCleared(this.save, 'manual')) {
-      add('強化の自動購入', '買える中で一番安い強化から、自動で買います', () => p.autoBuy, (v) => (p.autoBuy = v));
+      add(tr('強化の自動購入'), tr('買える中で一番安い強化から、自動で買います'), () => p.autoBuy, (v) => (p.autoBuy = v));
     }
     if (pmCleared(this.save, 'narrow')) {
-      add('圧縮', '初期ボール数と増殖数が10分の1になる代わりに、ボール威力 ×30・衝突ごとの威力上昇 ×300（次のステージから）', () => p.compress, (v) => (p.compress = v));
+      add(tr('圧縮'), tr('初期ボール数と増殖数が10分の1になる代わりに、ボール威力 ×30・衝突ごとの威力上昇 ×300（次のステージから）'), () => p.compress, (v) => (p.compress = v));
       // SECOND SINGULARITY: 圧縮の段階を選べる
       if (hasAch(this.save, ACH.secondSingularity)) {
         const row = document.createElement('div');
         row.className = 'option upg-switch';
         const btns = Array.from({ length: COMPRESS_MAX_LEVEL }, (_, i) => `<button class="mini-btn${p.compressLevel === i + 1 ? ' on' : ''}" data-clv="${i + 1}">${i + 1}</button>`).join('');
-        row.innerHTML = `<div>圧縮の段階<small>1段階ごとに、初期ボール数・増殖数がさらに10分の1、ボール威力 ×30・衝突ごとの威力上昇 ×300</small></div><div class="clv">${btns}</div>`;
+        row.innerHTML = `<div>${tr('圧縮の段階')}<small>${tr('1段階ごとに、初期ボール数・増殖数がさらに10分の1、ボール威力 ×30・衝突ごとの威力上昇 ×300')}</small></div><div class="clv">${btns}</div>`;
         row.querySelectorAll<HTMLButtonElement>('[data-clv]').forEach((b) => b.addEventListener('click', () => {
           p.compressLevel = Number(b.dataset.clv);
           row.querySelectorAll('[data-clv]').forEach((x) => x.classList.toggle('on', x === b));
@@ -356,7 +366,7 @@ export class Ui {
       const mod = pfx.checksumMod;
       const ok = total % mod === 0;
       const rest = (mod - (total % mod)) % mod;
-      const html = `CHECKSUM 合計レベル <b>${total}</b> ${ok ? `・ ${mod} の倍数（威力そのまま）` : `・ あと ${rest} で ${mod} の倍数（今は威力が ${pfx.checksumExp} 乗）`}`;
+      const html = `CHECKSUM ${tr('合計レベル')} <b>${total}</b>${SEP}${ok ? tr('{0} の倍数（威力そのまま）', mod) : tr('あと {0} で {1} の倍数（今は威力が {2} 乗）', rest, mod, pfx.checksumExp)}`;
       if (this.checksum.innerHTML !== html) this.checksum.innerHTML = html;
       this.checksum.classList.toggle('ok', ok);
     }
@@ -375,7 +385,7 @@ export class Ui {
       // FIRMWARE LOCK の間は、レベルを上げられない
       const locked = !maxed && isLocked(r.def);
       const label = maxed ? 'MAX' : locked ? 'LOCK' : formatBytes(q.cost);
-      const sub = maxed ? '上限' : locked ? 'プレステージミッション' : q.count > 0 ? (q.count > 1 ? `${q.count}回 強化` : '強化する') : 'データ不足';
+      const sub = maxed ? tr('上限') : locked ? tr('プレステージミッション') : q.count > 0 ? (q.count > 1 ? tr('{0}回 強化', q.count) : tr('強化する')) : tr('データ不足');
       const html = `${label}<small>${sub}</small>`;
       if (r.btn.innerHTML !== html) r.btn.innerHTML = html;
       r.btn.disabled = maxed || q.count === 0;
@@ -399,11 +409,11 @@ export class Ui {
         </div>`;
       }).join('');
       return `<div class="ach-row${rowDone(s, r.row) ? ' complete' : ''}">
-        <div class="ach-row-head"><span>ROW ${r.row + 1}</span><b>${done} / ${list.length}</b><em>そろえると: ${r.rewardText}</em></div>
+        <div class="ach-row-head"><span>ROW ${r.row + 1}</span><b>${done} / ${list.length}</b><em>${tr('そろえると: {0}', r.rewardText)}</em></div>
         <div class="ach-grid">${cards}</div>
       </div>`;
     }).join('');
-    this.panel.innerHTML = `<div class="panel-head"><h3>実績<span>ACHIEVEMENT</span></h3></div>${rows}`;
+    this.panel.innerHTML = `<div class="panel-head"><h3>${tr('実績')}<span>ACHIEVEMENT</span></h3></div>${rows}`;
   }
 
   /** 強化・アドオン・実績の効果をすべて掛け合わせた、今の能力値 */
@@ -413,104 +423,124 @@ export class Ui {
     const missionLevels = clearedLevels(s.missions);
     const st = currentStats(s);
     const px = prestigeMults(s);
-    const times = (v: number) => (v !== 1 ? ` ・ プレステージ・シンギュラリティ ×${formatNum(Math.round(v * 100) / 100)}` : '');
+    const times = (v: number) => (v !== 1 ? `${SEP}${tr('プレステージ・シンギュラリティ')} ×${formatNum(Math.round(v * 100) / 100)}` : '');
     const daemonGain = heldDataHitGain(total, s.data);
     const payloadPct = total.missionLevelPowerPct * missionLevels;
     const up = (id: UpgradeId) => UPGRADE_BY_ID[id].value(s.levels[id]);
     const p = (v: number) => `${Math.round(v * 1000) / 10}%`;
     const sign = (v: number) => (v >= 0 ? `+${p(v)}` : `-${p(-v)}`);
+    const pcs = (n: number | string) => tr('{0} 個', n);
+    const upg = tr('強化');
+    const fromAddon = tr('アドオン');
+    const fromMission = tr('ミッション');
+    const penalty = tr('代償');
+    const base = tr('基本');
     /** 内訳の文字（0 のものは省く） */
-    const parts = (base: string, key: keyof Mods, extra = 0) => {
-      const list = [base];
-      if (addon[key]) list.push(`アドオン ${sign(addon[key])}`);
-      if (achievement[key]) list.push(`実績 ${sign(achievement[key])}`);
-      if (mission[key]) list.push(`ミッション ${sign(mission[key])}`);
-      if (prestige[key]) list.push(`プレステージ ${sign(prestige[key])}`);
-      if (extra) list.push(`深度ボーナス ${sign(extra)}`);
-      return list.join(' ・ ');
+    const parts = (head: string, key: keyof Mods, extra = 0) => {
+      const list = [head];
+      if (addon[key]) list.push(`${fromAddon} ${sign(addon[key])}`);
+      if (achievement[key]) list.push(`${tr('実績')} ${sign(achievement[key])}`);
+      if (mission[key]) list.push(`${fromMission} ${sign(mission[key])}`);
+      if (prestige[key]) list.push(`${tr('プレステージ')} ${sign(prestige[key])}`);
+      if (extra) list.push(`${tr('深度ボーナス')} ${sign(extra)}`);
+      return list.join(SEP);
     };
     const rows: [string, string, string][] = [
-      ['ボール威力', formatNum(applyPowerExp(applyPowerExp(new Decimal(st.power * st.powerMult).mul(st.finalPowerMult), st.powerExp), st.damageExp)), parts(`強化 ${formatNum(up('power'))}`, 'powerPct', total.perDepthPowerPct * s.maxDepth) + (payloadPct ? ` ・ クリアしたミッション ${missionLevels} レベル分 +${p(payloadPct)}` : '') + times(px.power) + (st.powerExp !== 1 ? ` ・ 最後に ${Math.round(st.powerExp * 1000) / 1000} 乗` : '') + (st.damageExp !== 1 ? ` ・ ENTROPY: クリティカルなどをかけたあとのダメージを ${st.damageExp} 乗` : '')],
-      ['衝突ごとの威力上昇', `+${formatNum(st.hitGain)}`, parts(`強化 +${formatNum(up('hitGain'))}${daemonGain.gt(0) ? ` ・ 所持データ +${formatNum(daemonGain)}` : ''}`, 'hitGainPct') + (total.hitGainFlat ? ` ・ 代償 ${formatNum(total.hitGainFlat)}` : '') + (total.hitGainCutPct ? ` ・ 代償 -${p(total.hitGainCutPct)}（最後にかける）` : '') + times(px.hitGain)],
-      ['開始時のボール', `${st.startBalls} 個`, parts(`強化 ${up('startBalls')} 個`, 'startBallsPct') + times(px.startBalls * px.balls) + (px.startBallsAdd ? ` ・ QUARANTINE +${px.startBallsAdd} 個` : '') + (px.compress ? ` ・ 圧縮 ×${Math.pow(0.1, px.compress).toPrecision(1)}` : '')],
-      ['増殖数', `+${st.split} 個${st.replicatorPct ? ` ＋ ボール数の ${p(st.replicatorPct)}` : ''}`, `強化 +${up('split')} 個${addon.splitAdd ? ` ・ アドオン +${Math.round(addon.splitAdd)} 個` : ''}${mission.splitAdd ? ` ・ ミッション +${mission.splitAdd} 個` : ''}${addon.replicatorPct ? ` ・ アドオン ${p(addon.replicatorPct)}` : ''}`],
-      ['ボール速度', `×${st.speed.toFixed(2)}`, parts(`強化 ×${up('speed').toFixed(2)}`, 'speedPct')],
-      ['逆探知されるまで', `${(BASE_TRACE_SECONDS / st.traceMult).toFixed(1)} 秒`, `強化 ${UPGRADE_BY_ID.trace.format(up('trace'))}${addon.traceRedPct ? ` ・ アドオン -${p(addon.traceRedPct)}` : ''}${total.tracePenaltyPct ? ` ・ 代償 +${p(total.tracePenaltyPct)}` : ''}`],
-      ['獲得データ量', `×${st.dataMult > 0 && st.dataMult < 0.01 ? st.dataMult.toPrecision(2) : st.dataMult.toFixed(2)}`, parts(`強化 ×${up('dataGain').toFixed(2)}`, 'dataPct') + (total.noData ? ' ・ 代償でデータが手に入らない' : '') + times(px.data) + (pfx.dataMult !== 1 ? ` ・ DATA LEAK ×${pfx.dataMult}` : '')],
-      ['クリアボーナス', `×${st.clearMult.toFixed(2)}`, parts('基本 ×1.00', 'clearPct')],
-      ['アドオンのドロップ率', p(st.dropRate), `基本 ${p(BASE_DROP_RATE)}${total.dropPt ? ` ・ 上乗せ +${p(total.dropPt).replace('%', 'pt')}` : ''}`],
-      ['データで買う強化の値段', `×${formatNum(pfx.costMult)}`, pfx.costMult !== 1 ? '先行投資 ×0.1' : '基本'],
+      [tr('ボール威力'), formatNum(applyPowerExp(applyPowerExp(new Decimal(st.power * st.powerMult).mul(st.finalPowerMult), st.powerExp), st.damageExp)), parts(`${upg} ${formatNum(up('power'))}`, 'powerPct', total.perDepthPowerPct * s.maxDepth) + (payloadPct ? `${SEP}${tr('クリアしたミッション {0} レベル分 +{1}', missionLevels, p(payloadPct))}` : '') + times(px.power) + (st.powerExp !== 1 ? `${SEP}${tr('最後に {0} 乗', Math.round(st.powerExp * 1000) / 1000)}` : '') + (st.damageExp !== 1 ? `${SEP}${tr('ENTROPY: クリティカルなどをかけたあとのダメージを {0} 乗', st.damageExp)}` : '')],
+      [tr('衝突ごとの威力上昇'), `+${formatNum(st.hitGain)}`, parts(`${upg} +${formatNum(up('hitGain'))}${daemonGain.gt(0) ? `${SEP}${tr('所持データ')} +${formatNum(daemonGain)}` : ''}`, 'hitGainPct') + (total.hitGainFlat ? `${SEP}${penalty} ${formatNum(total.hitGainFlat)}` : '') + (total.hitGainCutPct ? `${SEP}${tr('代償 -{0}（最後にかける）', p(total.hitGainCutPct))}` : '') + times(px.hitGain)],
+      [tr('開始時のボール'), pcs(st.startBalls), parts(`${upg} ${pcs(up('startBalls'))}`, 'startBallsPct') + times(px.startBalls * px.balls) + (px.startBallsAdd ? `${SEP}QUARANTINE +${pcs(px.startBallsAdd)}` : '') + (px.compress ? `${SEP}${tr('圧縮')} ×${Math.pow(0.1, px.compress).toPrecision(1)}` : '')],
+      [tr('増殖数'), `+${pcs(st.split)}${st.replicatorPct ? ` ＋ ${tr('ボール数の {0}', p(st.replicatorPct))}` : ''}`, `${upg} +${pcs(up('split'))}${addon.splitAdd ? `${SEP}${fromAddon} +${pcs(Math.round(addon.splitAdd))}` : ''}${mission.splitAdd ? `${SEP}${fromMission} +${pcs(mission.splitAdd)}` : ''}${addon.replicatorPct ? `${SEP}${fromAddon} ${p(addon.replicatorPct)}` : ''}`],
+      [tr('ボール速度'), `×${st.speed.toFixed(2)}`, parts(`${upg} ×${up('speed').toFixed(2)}`, 'speedPct')],
+      [tr('逆探知されるまで'), tr('{0} 秒', (BASE_TRACE_SECONDS / st.traceMult).toFixed(1)), `${upg} ${UPGRADE_BY_ID.trace.format(up('trace'))}${addon.traceRedPct ? `${SEP}${fromAddon} -${p(addon.traceRedPct)}` : ''}${total.tracePenaltyPct ? `${SEP}${penalty} +${p(total.tracePenaltyPct)}` : ''}`],
+      [tr('獲得データ量'), `×${st.dataMult > 0 && st.dataMult < 0.01 ? st.dataMult.toPrecision(2) : st.dataMult.toFixed(2)}`, parts(`${upg} ×${up('dataGain').toFixed(2)}`, 'dataPct') + (total.noData ? `${SEP}${tr('代償でデータが手に入らない')}` : '') + times(px.data) + (pfx.dataMult !== 1 ? `${SEP}DATA LEAK ×${pfx.dataMult}` : '')],
+      [tr('クリアボーナス'), `×${st.clearMult.toFixed(2)}`, parts(`${base} ×1.00`, 'clearPct')],
+      [tr('アドオンのドロップ率'), p(st.dropRate), `${base} ${p(BASE_DROP_RATE)}${total.dropPt ? `${SEP}${tr('上乗せ')} +${p(total.dropPt).replace('%', 'pt')}` : ''}`],
+      [tr('データで買う強化の値段'), `×${formatNum(pfx.costMult)}`, pfx.costMult !== 1 ? `${tr('先行投資')} ×0.1` : base],
     ];
     const plus = (v: number) => `+${p(v)}`;
+    const yes = () => tr('あり');
     const cond: [string, number, (v: number) => string][] = [
-      ['ボス戦でのボール威力', total.bossPowerPct, plus],
-      ['ゲージ30%未満の間のボール威力', total.lowTracePowerPct, plus],
-      ['ゲージ75%超の間のボール威力', total.highTracePowerPct, plus],
-      ['最初の3枚の層へのダメージ', total.topLayersPct, plus],
-      [`クリティカル率（ダメージ${st.critMult}倍）`, total.critChance, plus],
-      ['耐久値が半分未満の層へのクリティカル率', total.halfHpCrit, plus],
-      ['クリティカルごとのボール威力（衝突の回数分）', total.critChainHits, (v) => `+${Math.round(v * 100) / 100} 回分`],
-      ['クリティカルごとのデータ（層1枚分に対して）', total.critDataPct, p],
-      ['ダブルクリティカル率', total.doubleCrit, plus],
-      ['耐久値が半分未満の層へのダブルクリティカル率', total.halfHpDoubleCrit, plus],
-      ['ゲージが戻ったあとのボール威力', total.revivePowerPct, plus],
-      ['ステージクリアの演出の長さ', total.clearFxCut, (v) => `×${Math.round((1 - Math.min(0.9, v)) * 100) / 100}`],
-      ['衝突ごとのキー（プレステージでもらえる数に対して）', total.hitKeyPct, (v) => `${Number((v * 100).toPrecision(2))}%`],
-      ['過剰複製の倍率', total.overflowPct, plus],
-      ['上限の間の衝突ごとの威力上昇', total.capHitGainPct, plus],
-      ['上限の間のボール威力', total.capPowerPct, plus],
-      ['上限でクリアしたときのクリアボーナス', total.capClearPct, (v) => `×${Math.round((1 + v) * 100) / 100}`],
-      ['同じ層にいる1秒ごとのボール威力', total.timePowerPct, plus],
-      ['ドロップしたアドオンのレア度が上がる確率', total.dropUpgrade, p],
-      ['ステージ開始時のボール威力（衝突の回数分）', total.startSharedHits, (v) => `${v} 回分`],
-      ['ステージクリアごとのフラグメント', total.clearFragments, (v) => `+${Math.round(v * 100) / 100}`],
-      ['ボスのクリアボーナス', total.bossClearPct, plus],
-      ['ゲージ残り1%ごとのクリアボーナス', total.ransomPct, plus],
-      ['ゲージ50%未満の間のデータ', total.earlyDataPct, plus],
-      ['層を壊したときのゲージ回復', total.breakHeal, p],
-      ['衝突ごとのデータ（層1枚分に対して）', total.hitDataPct, p],
-      ['失敗したときのデータ', total.failDataPct, plus],
-      ['ステージ開始から10秒間のボール威力', total.startPowerPct, plus],
-      ['ゲージが満タンになったとき1回だけ戻す先', Math.min(1, total.reviveDrop), (v) => p(1 - v)],
-      ['クリア済みの深度のクリアボーナス', total.shallowClearPct, (v) => `×${Math.round((1 + v) * 100) / 100}`],
-      ['最後の3枚の層へのダメージ', total.bottomLayersPct, plus],
-      ['衝突するたびのデータ（倍率なし）', total.noData ? 0 : total.hitDataFlat, (v) => `+${formatBytes(v)}`],
-      ['余ったダメージを次の層に持ち越す', total.overkill, () => 'あり'],
-      ['過剰複製のボールにも衝突ごとの威力上昇がかかる', total.overflowHitGain, () => 'あり'],
-      ['合成したときの数値のぶれの下限', perks.mergeRollMin !== BASE_PERKS.mergeRollMin ? perks.mergeRollMin : 0, p],
-      ['分解で手に入るフラグメント', perks.fragMult !== 1 ? perks.fragMult : 0, (v) => `×${v}`],
-      ['落ちるアドオンのレア度が上がりやすい', perks.betterRarity ? 1 : 0, () => 'あり'],
-      ['アドオンの追加効果', perks.extraMult - 1, plus],
-      ['+ のアドオンを分解したときのフラグメント', perks.plusFragMult !== 1 ? perks.plusFragMult : 0, (v) => `×${v}`],
+      [tr('ボス戦でのボール威力'), total.bossPowerPct, plus],
+      [tr('ボス戦と通常ミッションでのボール威力'), total.bossMissionPowerPct, plus],
+      [tr('ゲージ30%未満の間のボール威力'), total.lowTracePowerPct, plus],
+      [tr('ゲージ75%超の間のボール威力'), total.highTracePowerPct, plus],
+      [tr('最初の3枚の層へのダメージ'), total.topLayersPct, plus],
+      [tr('クリティカル率（ダメージ{0}倍）', st.critMult), total.critChance, plus],
+      [tr('耐久値が半分未満の層へのクリティカル率'), total.halfHpCrit, plus],
+      [tr('クリティカルごとのボール威力（衝突の回数分）'), total.critChainHits, (v) => tr('+{0} 回分', Math.round(v * 100) / 100)],
+      [tr('クリティカルごとのデータ（層1枚分に対して）'), total.critDataPct, p],
+      [tr('ダブルクリティカル率'), total.doubleCrit, plus],
+      [tr('耐久値が半分未満の層へのダブルクリティカル率'), total.halfHpDoubleCrit, plus],
+      [tr('ゲージが戻ったあとのボール威力'), total.revivePowerPct, plus],
+      [tr('ステージクリアの演出の長さ'), total.clearFxCut, (v) => `×${Math.round((1 - Math.min(0.9, v)) * 100) / 100}`],
+      [tr('衝突ごとのキー（プレステージでもらえる数に対して）'), total.hitKeyPct, (v) => `${Number((v * 100).toPrecision(2))}%`],
+      [tr('過剰複製の倍率'), total.overflowPct, plus],
+      [tr('上限の間の衝突ごとの威力上昇'), total.capHitGainPct, plus],
+      [tr('上限の間のボール威力'), total.capPowerPct, plus],
+      [tr('上限でクリアしたときのクリアボーナス'), total.capClearPct, (v) => `×${Math.round((1 + v) * 100) / 100}`],
+      [tr('同じ層にいる1秒ごとのボール威力'), total.timePowerPct, plus],
+      [tr('ドロップしたアドオンのレア度が上がる確率'), total.dropUpgrade, p],
+      [tr('ステージ開始時のボール威力（衝突の回数分）'), total.startSharedHits, (v) => tr('{0} 回分', v)],
+      [tr('ステージクリアごとのフラグメント'), total.clearFragments, (v) => `+${Math.round(v * 100) / 100}`],
+      [tr('ボスのクリアボーナス'), total.bossClearPct, plus],
+      [tr('ゲージ残り1%ごとのクリアボーナス'), total.ransomPct, plus],
+      [tr('ゲージ50%未満の間のデータ'), total.earlyDataPct, plus],
+      [tr('層を壊したときのゲージ回復'), total.breakHeal, p],
+      [tr('衝突ごとのデータ（層1枚分に対して）'), total.hitDataPct, p],
+      [tr('失敗したときのデータ'), total.failDataPct, plus],
+      [tr('ステージ開始から10秒間のボール威力'), total.startPowerPct, plus],
+      [tr('ゲージが満タンになったとき1回だけ戻す先'), Math.min(1, total.reviveDrop), (v) => p(1 - v)],
+      [tr('クリア済みの深度のクリアボーナス'), total.shallowClearPct, (v) => `×${Math.round((1 + v) * 100) / 100}`],
+      [tr('最後の3枚の層へのダメージ'), total.bottomLayersPct, plus],
+      [tr('衝突するたびのデータ（倍率なし）'), total.noData ? 0 : total.hitDataFlat, (v) => `+${formatBytes(v)}`],
+      [tr('余ったダメージを次の層に持ち越す'), total.overkill, yes],
+      [tr('過剰複製のボールにも衝突ごとの威力上昇がかかる'), total.overflowHitGain, yes],
+      [tr('合成したときの数値のぶれの下限'), perks.mergeRollMin !== BASE_PERKS.mergeRollMin ? perks.mergeRollMin : 0, p],
+      [tr('分解で手に入るフラグメント'), perks.fragMult !== 1 ? perks.fragMult : 0, (v) => `×${v}`],
+      [tr('落ちるアドオンのレア度が上がりやすい'), perks.betterRarity ? 1 : 0, yes],
+      [tr('アドオンの追加効果'), perks.extraMult - 1, plus],
+      [tr('+ のアドオンを分解したときのフラグメント'), perks.plusFragMult !== 1 ? perks.plusFragMult : 0, (v) => `×${v}`],
     ];
     const condRows = cond.filter((c) => c[1] !== 0);
-    this.panel.innerHTML = `<div class="panel-head"><h3>統計<span>STATS</span></h3></div>
-      <div class="addon-label">今の能力値（強化・アドオン・実績をすべて反映）</div>
+    const times2 = (n: number) => tr('{0}回', n);
+    this.panel.innerHTML = `<div class="panel-head"><h3>${tr('統計')}<span>STATS</span></h3></div>
+      <div class="addon-label">${tr('今の能力値（強化・アドオン・実績をすべて反映）')}</div>
       <div class="stat-table">${rows.map(([n, v, d]) => `<div class="st-row"><span>${n}</span><b>${v}</b><small>${d}</small></div>`).join('')}</div>
-      ${condRows.length ? `<div class="addon-label">条件付き・特殊な効果</div>
+      ${condRows.length ? `<div class="addon-label">${tr('条件付き・特殊な効果')}</div>
       <div class="stat-table">${condRows.map(([n, v, f]) => `<div class="st-row"><span>${n}</span><b>${f(v)}</b></div>`).join('')}</div>` : ''}
-      <div class="addon-label">今までの記録</div>
+      <div class="addon-label">${tr('今までの記録')}</div>
       <div class="stats-list">
-        <span>最も深く到達した深度（この周回）</span><span>${s.maxDepth}F</span>
-        <span>最も深く到達した深度（すべての周回）</span><span>${Math.max(s.maxDepth, s.prestige.bestDepth)}F</span>
-        <span>プレステージした回数（この周回）</span><span>${s.prestige.count}回</span>
-        <span>シンギュラリティした回数</span><span>${s.sing.count}回</span>
-        <span>1回のプレステージでもらった最大のキー</span><span>${formatNum(s.stats.bestKeyGain)}</span>
-        <span>累計で手に入れたキー</span><span>${formatNum(s.prestige.keysTotal)}</span>
-        <span>累計獲得データ</span><span>${formatBytes(s.stats.totalData)}</span>
-        <span>破壊したファイアウォール</span><span>${formatNum(s.stats.layersBroken)}</span>
-        <span>ステージクリア回数</span><span>${formatNum(s.stats.clears)}</span>
-        <span>入手したアドオン</span><span>${formatNum(s.stats.addonDrops)}</span>
-        <span>合成した回数</span><span>${formatNum(s.stats.merges)}</span>
-        <span>クリティカルの回数</span><span>${formatNum(s.stats.crits)}</span>
-        <span>ダブルクリティカルの回数</span><span>${formatNum(s.stats.doubleCrits)}</span>
-        <span>1ステージの過剰複製の最大</span><span>${formatNum(s.stats.maxOverflow)}</span>
+        <span>${tr('最も深く到達した深度（この周回）')}</span><span>${s.maxDepth}F</span>
+        <span>${tr('最も深く到達した深度（すべての周回）')}</span><span>${Math.max(s.maxDepth, s.prestige.bestDepth)}F</span>
+        <span>${tr('プレステージした回数（この周回）')}</span><span>${times2(s.prestige.count)}</span>
+        <span>${tr('シンギュラリティした回数')}</span><span>${times2(s.sing.count)}</span>
+        <span>${tr('1回のプレステージでもらった最大のキー')}</span><span>${formatNum(s.stats.bestKeyGain)}</span>
+        <span>${tr('累計で手に入れたキー')}</span><span>${formatNum(s.prestige.keysTotal)}</span>
+        <span>${tr('累計獲得データ')}</span><span>${formatBytes(s.stats.totalData)}</span>
+        <span>${tr('破壊したファイアウォール')}</span><span>${formatNum(s.stats.layersBroken)}</span>
+        <span>${tr('ステージクリア回数')}</span><span>${formatNum(s.stats.clears)}</span>
+        <span>${tr('入手したアドオン')}</span><span>${formatNum(s.stats.addonDrops)}</span>
+        <span>${tr('合成した回数')}</span><span>${formatNum(s.stats.merges)}</span>
+        <span>${tr('クリティカルの回数')}</span><span>${formatNum(s.stats.crits)}</span>
+        <span>${tr('ダブルクリティカルの回数')}</span><span>${formatNum(s.stats.doubleCrits)}</span>
+        <span>${tr('1ステージの過剰複製の最大')}</span><span>${formatNum(s.stats.maxOverflow)}</span>
       </div>`;
   }
 
   private renderOptions(): void {
     const s = this.save.settings;
-    this.panel.innerHTML = '<div class="panel-head"><h3>オプション<span>OPTION</span></h3></div>';
+    this.panel.innerHTML = `<div class="panel-head"><h3>${tr('オプション')}<span>OPTION</span></h3></div>`;
+    // 言語（切り替えるとページを読み込み直す）
+    const langRow = document.createElement('div');
+    langRow.className = 'option';
+    const cur = getLang();
+    langRow.innerHTML = `<div>${tr('言語')}<small>Language / 言語 / 언어 / 语言</small></div>
+      <div class="clv lang-btns">${LANGS.map((l) => `<button class="mini-btn${l.id === cur ? ' on' : ''}" data-lang="${l.id}" lang="${l.id}">${l.name}</button>`).join('')}</div>`;
+    langRow.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((b) => b.addEventListener('click', () => {
+      const next = b.dataset.lang as Lang;
+      if (next !== cur) this.h.changeLanguage(next);
+    }));
+    this.panel.appendChild(langRow);
     const toggle = (label: string, note: string, get: () => boolean, set: (v: boolean) => void) => {
       const row = document.createElement('div');
       row.className = 'option';
@@ -521,17 +551,17 @@ export class Ui {
       sync();
       this.panel.appendChild(row);
     };
-    toggle('自動で次のステージへ', 'オフにすると同じ深度をくり返して稼げます', () => s.autoAdvance, (v) => (s.autoAdvance = v));
-    toggle('画面の揺れ', '破壊やクリアのときに画面を揺らします', () => s.shake, (v) => (s.shake = v));
-    toggle('画面の光', '破壊やクリアのときに画面を光らせます', () => s.flash, (v) => (s.flash = v));
-    toggle('実績以外の通知', 'アドオンの入手・合成・ミッションクリアなどの通知を出します（実績の通知はいつも出ます）', () => s.otherToasts, (v) => (s.otherToasts = v));
+    toggle(tr('自動で次のステージへ'), tr('オフにすると同じ深度をくり返して稼げます'), () => s.autoAdvance, (v) => (s.autoAdvance = v));
+    toggle(tr('画面の揺れ'), tr('破壊やクリアのときに画面を揺らします'), () => s.shake, (v) => (s.shake = v));
+    toggle(tr('画面の光'), tr('破壊やクリアのときに画面を光らせます'), () => s.flash, (v) => (s.flash = v));
+    toggle(tr('実績以外の通知'), tr('アドオンの入手・合成・ミッションクリアなどの通知を出します（実績の通知はいつも出ます）'), () => s.otherToasts, (v) => (s.otherToasts = v));
     if (hasAch(this.save, ACH.backlog)) {
-      toggle('BACKLOG の自動クリア', '10分ごとに、一番上の未クリアの通常ミッションをクリアした状態にします（オフの間はタイマーも止まります）', () => s.backlogAuto, (v) => (s.backlogAuto = v));
+      toggle(tr('BACKLOG の自動クリア'), tr('10分ごとに、一番上の未クリアの通常ミッションをクリアした状態にします（オフの間はタイマーも止まります）'), () => s.backlogAuto, (v) => (s.backlogAuto = v));
     }
 
     const vol = document.createElement('div');
     vol.className = 'option';
-    vol.innerHTML = `<div>音量<small>効果音の大きさ</small></div><input type="range" min="0" max="100" value="${Math.round(s.volume * 100)}">`;
+    vol.innerHTML = `<div>${tr('音量')}<small>${tr('効果音の大きさ')}</small></div><input type="range" min="0" max="100" value="${Math.round(s.volume * 100)}">`;
     vol.querySelector('input')!.addEventListener('input', (e) => {
       s.volume = Number((e.target as HTMLInputElement).value) / 100;
       this.h.settingsChanged();
@@ -541,17 +571,17 @@ export class Ui {
     // 確認メッセージ（それぞれの機能が解放されたら出す）
     const sv = this.save;
     const warns: [boolean, string, string, keyof typeof s][] = [
-      [sv.addons.unlocked, 'LEGENDARY 以上のアドオンの分解', '分解する前に確認を出します', 'warnDismantle'],
-      [updateSlotCount(sv) > 0, 'アップデート中のアドオンの取り出し', '途中で取り出す前に確認を出します（当てたパッチはリセットされます）', 'warnTakeUpdate'],
-      [sv.prestigeUnlocked, 'プレステージ・プレステージミッションの開始', 'リセットされるものの確認を出します', 'warnPrestige'],
-      [singUnlocked(sv), 'シンギュラリティ・シンギュラリティミッションの開始', 'リセットされるものの確認を出します', 'warnSingularity'],
-      [singUnlocked(sv), 'プロンプト・オートマトンのリセット', 'リセットする前に確認を出します', 'warnReset'],
+      [sv.addons.unlocked, tr('LEGENDARY 以上のアドオンの分解'), tr('分解する前に確認を出します'), 'warnDismantle'],
+      [updateSlotCount(sv) > 0, tr('アップデート中のアドオンの取り出し'), tr('途中で取り出す前に確認を出します（当てたパッチはリセットされます）'), 'warnTakeUpdate'],
+      [sv.prestigeUnlocked, tr('プレステージ・プレステージミッションの開始'), tr('リセットされるものの確認を出します'), 'warnPrestige'],
+      [singUnlocked(sv), tr('シンギュラリティ・シンギュラリティミッションの開始'), tr('リセットされるものの確認を出します'), 'warnSingularity'],
+      [singUnlocked(sv), tr('プロンプト・オートマトンのリセット'), tr('リセットする前に確認を出します'), 'warnReset'],
     ];
     const shown = warns.filter((w) => w[0]);
     if (shown.length) {
       const head = document.createElement('div');
       head.className = 'addon-label';
-      head.textContent = '確認メッセージ';
+      head.textContent = tr('確認メッセージ');
       this.panel.appendChild(head);
       for (const [, label, note, key] of shown) {
         toggle(label, note, () => s[key] as boolean, (v) => ((s[key] as boolean) = v));
@@ -560,9 +590,9 @@ export class Ui {
 
     const reset = document.createElement('div');
     reset.className = 'option';
-    reset.innerHTML = '<div>セーブデータを消す<small>深度・データ・強化がすべて最初に戻ります</small></div><button class="danger-btn">消去</button>';
+    reset.innerHTML = `<div>${tr('セーブデータを消す')}<small>${tr('深度・データ・強化がすべて最初に戻ります')}</small></div><button class="danger-btn">${tr('消去')}</button>`;
     reset.querySelector('button')!.addEventListener('click', () => {
-      if (confirm('セーブデータを消して最初からやり直しますか？この操作は元に戻せません。')) this.h.resetSave();
+      if (confirm(tr('セーブデータを消して最初からやり直しますか？この操作は元に戻せません。'))) this.h.resetSave();
     });
     this.panel.appendChild(reset);
   }

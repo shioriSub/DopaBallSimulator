@@ -8,6 +8,7 @@ import {
 } from './addons';
 import { clearedLevels, missionMods } from './missions';
 import { pfx } from './pfx';
+import { tr } from './i18n';
 import { prestigeMods, prestigeMults } from './prestige';
 import { addMods, emptyMods, type Mods } from './mods';
 import type { AddonState, SaveData } from './save';
@@ -58,12 +59,12 @@ export function rollDrop(
 /** スロットに装備する。すでに装備中のものを入れ替えることもできる。失敗したら理由を返す */
 export function equip(st: AddonState, uid: number, slot: number): string | null {
   const item = itemByUid(st, uid);
-  if (!item || slot < 0 || slot >= st.equipped.length || slot >= pfx.slotLimit) return 'そのスロットには装備できません';
+  if (!item || slot < 0 || slot >= st.equipped.length || slot >= pfx.slotLimit) return tr('そのスロットには装備できません');
   const from = st.equipped.indexOf(uid);
   if (from === slot) return null;
   // 同じ名前のアドオンは2つ同時に装備できない（入れ替え先のものは除く）
   const dup = st.equipped.some((u, i) => u !== null && i !== slot && u !== uid && itemByUid(st, u)?.id === item.id);
-  if (dup) return '同じアドオンは2つ同時に装備できません';
+  if (dup) return tr('同じアドオンは2つ同時に装備できません');
   const prev = st.equipped[slot];
   // スロット同士なら入れ替え。インベントリからなら、元のアドオンはインベントリに戻る（数は変わらない）
   if (from >= 0) st.equipped[from] = prev;
@@ -74,7 +75,7 @@ export function equip(st: AddonState, uid: number, slot: number): string | null 
 
 export function unequip(st: AddonState, slot: number): string | null {
   if (st.equipped[slot] === null) return null;
-  if (inventory(st).length >= st.capacity) return 'インベントリがいっぱいで外せません';
+  if (inventory(st).length >= st.capacity) return tr('インベントリがいっぱいで外せません');
   // DataMiner+ の上昇は外すと元に戻る
   const item = itemByUid(st, st.equipped[slot]!);
   if (item) delete item.worn;
@@ -133,14 +134,14 @@ export function rerollCost(item: AddonItem): number {
  */
 export function merge(st: AddonState, uid: number, rand: () => number, substitute = false): AddonItem | string {
   const item = itemByUid(st, uid);
-  if (!item) return 'アドオンが見つかりません';
-  if (item.rarity >= ZERO_DAY) return 'これ以上レア度は上がりません';
-  if (isEquipped(st, uid)) return '装備中のアドオンは合成に使えません';
+  if (!item) return tr('アドオンが見つかりません');
+  if (item.rarity >= ZERO_DAY) return tr('これ以上レア度は上がりません');
+  if (isEquipped(st, uid)) return tr('装備中のアドオンは合成に使えません');
   const group = mergeGroup(st, item);
   if (group.length < 3) {
-    if (!substitute) return '同じ種類・同じレア度のアドオンが3つ必要です';
+    if (!substitute) return tr('同じ種類・同じレア度のアドオンが3つ必要です');
     const { cost } = substituteCost(st, item);
-    if (st.fragments < cost) return `フラグメントが足りません（${cost} 必要）`;
+    if (st.fragments < cost) return tr('フラグメントが足りません（{0} 必要）', cost);
     st.fragments -= cost;
   }
   const use = [item, ...group.filter((i) => i.uid !== uid).slice(0, 2)];
@@ -154,9 +155,9 @@ export function merge(st: AddonState, uid: number, rand: () => number, substitut
 /** フラグメントを使って、数値と追加効果を抽選し直す（レア度と種類はそのまま。装備中でもよい） */
 export function reroll(st: AddonState, uid: number, rand: () => number): AddonItem | string {
   const item = itemByUid(st, uid);
-  if (!item) return 'アドオンが見つかりません';
+  if (!item) return tr('アドオンが見つかりません');
   const cost = rerollCost(item);
-  if (st.fragments < cost) return `フラグメントが足りません（${cost} 必要）`;
+  if (st.fragments < cost) return tr('フラグメントが足りません（{0} 必要）', cost);
   st.fragments -= cost;
   // + かどうかはそのまま
   const made = makeItem(item.uid, item.id, item.rarity, rand, undefined, undefined, !!item.plus);

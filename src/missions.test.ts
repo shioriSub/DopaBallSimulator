@@ -131,3 +131,15 @@ describe('実績3行目・4行目', () => {
     expect(rowDone(save, 3)).toBe(true);
   });
 });
+
+describe('Rootkit', () => {
+  it('ボス戦と通常ミッションで威力が上がり、通常のステージでは上がらない', () => {
+    const mods = emptyMods();
+    mods.bossMissionPowerPct = 1;
+    const stats = buildStats(emptyLevels(), mods);
+    const base = new StageSim(21, buildStats(emptyLevels()), 500, 1).powerMult;
+    expect(new StageSim(21, stats, 500, 1).powerMult).toBe(base);
+    expect(new StageSim(20, stats, 500, 1).powerMult).toBe(base + 1);
+    expect(new StageSim(41, stats, 500, 1, missionStage('rate', 1)).powerMult).toBe(base + 1);
+  });
+});

@@ -3,6 +3,7 @@
  * 装備スロット・インベントリ・選んだアドオンの詳細を並べる。
  * アイコンをドラッグ＆ドロップして装備を切り替えられる（マウスでも指でも動く）。
  */
+import { tr } from './i18n';
 import { pfx } from './pfx';
 import {
   ADDON_BY_ID, bandText, blueprintLeft, BLUEPRINT, fragmentsFor, itemLines, itemName, MAX_SLOTS, RARITIES, RARITY_COLOR, ROLE_NAME, ZERO_DAY,
@@ -23,10 +24,10 @@ export function formatDuration(sec: number): string {
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
   const r = s % 60;
-  if (d > 0) return `${d}日${h}時間${m}分`;
-  if (h > 0) return `${h}時間${m}分`;
-  if (m > 0) return `${m}分${r}秒`;
-  return `${r}秒`;
+  if (d > 0) return tr('{0}日{1}時間{2}分', d, h, m);
+  if (h > 0) return tr('{0}時間{1}分', h, m);
+  if (m > 0) return tr('{0}分{1}秒', m, r);
+  return tr('{0}秒', r);
 }
 import { rowDone } from './achievements';
 import { clearedLevels, hasUnlock } from './missions';
@@ -34,13 +35,13 @@ import type { SaveData } from './save';
 import { showToast } from './toast';
 
 /** アップデート枠の ? にカーソルを合わせると出る説明 */
-const UPDATE_HELP = `<span class="help" tabindex="0" aria-label="アップデートの説明">?<span class="help-pop">
-  <b>アップデートでアドオンを強化</b>
-  <span>EPIC 以上のアドオン（+ のものは除く）をここへドラッグすると、パッチを当てて強化できます。</span>
-  <span>パッチを<b>すべて</b>当てると完了です。レア度は2段階下がりますが、数値が大きく上がった「+」のアドオンになります（+ だけの効果が付くものもあります）。</span>
-  <span>途中で取り出すと、当てたパッチはリセットされます。</span>
-  <span><b>深い深度で手に入るアドオンほど</b>パッチの数が多く、時間がかかります。あとのパッチほど1つにかかる時間も長くなります。</span>
-  <span>完了したら「受け取る」でインベントリへ（いっぱいのときは受け取れません）。</span>
+const UPDATE_HELP = `<span class="help" tabindex="0" aria-label="${tr('アップデートの説明')}">?<span class="help-pop">
+  <b>${tr('アップデートでアドオンを強化')}</b>
+  <span>${tr('EPIC 以上のアドオン（+ のものは除く）をここへドラッグすると、パッチを当てて強化できます。')}</span>
+  <span>${tr('パッチを<b>すべて</b>当てると完了です。レア度は2段階下がりますが、数値が大きく上がった「+」のアドオンになります（+ だけの効果が付くものもあります）。')}</span>
+  <span>${tr('途中で取り出すと、当てたパッチはリセットされます。')}</span>
+  <span>${tr('<b>深い深度で手に入るアドオンほど</b>パッチの数が多く、時間がかかります。あとのパッチほど1つにかかる時間も長くなります。')}</span>
+  <span>${tr('完了したら「受け取る」でインベントリへ（いっぱいのときは受け取れません）。')}</span>
 </span></span>`;
 
 /** ドラッグを始めたとみなす移動量（px）。これより小さければクリック扱い */
@@ -48,6 +49,9 @@ const DRAG_THRESHOLD = 6;
 
 export class AddonPanel {
   private selected: number | null = null;
+  /** 前に描いた HTML と、そのとき入れた最初の要素（別のタブに描き替えられたかを調べる） */
+  private lastHtml = '';
+  private lastHead: Element | null = null;
 
   constructor(
     private readonly save: SaveData,
@@ -65,45 +69,60 @@ export class AddonPanel {
     return this.save.missions.active !== null;
   }
 
+  /**
+   * 描き直す。中身が前と同じなら DOM は作り直さず、すぐ変わる値（refreshUpdates）だけを書き換える。
+   * ステージのクリアやプレステージスキルの自動購入のたびに refreshAll から呼ばれるため、
+   * 毎回作り直すと重くなる（光るアニメも最初からになる）。
+   * すぐ変わる値（フラグメントの数・アップデートの残り時間と進み具合・Blueprint の残り時間・
+   * フラグメントで決まるボタンの押せる状態）は HTML に入れず、refreshUpdates で入れる。
+   */
   render(): void {
     const st = this.st;
     if (this.selected !== null && !itemByUid(st, this.selected)) this.selected = null;
     const inv = inventory(st);
     const slots = Array.from({ length: MAX_SLOTS }, (_, i) => {
       if (i >= st.equipped.length) {
-        return `<div class="slot locked"><span>実績で解放</span></div>`;
+        return `<div class="slot locked"><span>${tr('実績で解放')}</span></div>`;
       }
       const uid = st.equipped[i];
       const item = uid === null ? undefined : itemByUid(st, uid);
       // プレステージミッション THIN CLIENT の間は、3つ目以降のスロットが効かない
       if (i >= pfx.slotLimit) {
-        return `<div class="slot thin" data-slot="${i}" title="THIN CLIENT に挑戦中のため、このスロットは効きません">${item ? this.cell(item) : ''}<span class="thin-mark">無効</span></div>`;
+        return `<div class="slot thin" data-slot="${i}" title="${tr('THIN CLIENT に挑戦中のため、このスロットは効きません')}">${item ? this.cell(item) : ''}<span class="thin-mark">${tr('無効')}</span></div>`;
       }
-      return `<div class="slot" data-slot="${i}">${item ? this.cell(item) : '<span>空き</span>'}</div>`;
+      return `<div class="slot" data-slot="${i}">${item ? this.cell(item) : `<span>${tr('空き')}</span>`}</div>`;
     }).join('');
     const cells = inv.map((i) => this.cell(i)).join('')
       + Array.from({ length: Math.max(0, st.capacity - inv.length) }, () => '<div class="inv-empty"></div>').join('');
     const nothingEquipped = st.equipped.every((u) => u === null);
 
-    this.root.innerHTML = `
-      <div class="panel-head"><h3>アドオン<span>ADD-ON</span></h3>
-        <div class="frag" title="アドオンを分解すると手に入る素材">フラグメント <b>${Math.floor(st.fragments)}</b></div></div>
-      ${this.locked ? '<div class="ms-banner">ミッションに挑戦中のため、アドオンは変更できません</div>' : ''}
+    const html = `
+      <div class="panel-head"><h3>${tr('アドオン')}<span>ADD-ON</span></h3>
+        <div class="frag" title="${tr('アドオンを分解すると手に入る素材')}">${tr('フラグメント')} <b></b></div></div>
+      ${this.locked ? `<div class="ms-banner">${tr('ミッションに挑戦中のため、アドオンは変更できません')}</div>` : ''}
       <div class="equip-row">
-        <div class="equip-col"><div class="addon-label">装備スロット</div>
+        <div class="equip-col"><div class="addon-label">${tr('装備スロット')}</div>
         <div class="slots">${slots}</div></div>
         ${this.updateRow()}
       </div>
-      ${nothingEquipped && st.items.length > 0 ? '<p class="addon-hint">アイコンを上のスロットへドラッグすると装備できます</p>' : ''}
-      <div class="addon-label">インベントリ <b>${inv.length} / ${st.capacity}</b>
-        <span class="inv-btns"><button class="mini-btn" data-act="sort" title="+ のついたもの → レア度の高い順 → 役割 → 種類の順に並べます">整列</button>
-        <button class="mini-btn" data-act="bulk" title="装備していない COMMON と RARE（+ は除く）を分解します">RARE 以下をまとめて分解</button></span></div>
+      ${nothingEquipped && st.items.length > 0 ? `<p class="addon-hint">${tr('アイコンを上のスロットへドラッグすると装備できます')}</p>` : ''}
+      <div class="addon-label">${tr('インベントリ')} <b>${inv.length} / ${st.capacity}</b>
+        <span class="inv-btns"><button class="mini-btn" data-act="sort" title="${tr('+ のついたもの → レア度の高い順 → 役割 → 種類の順に並べます')}">${tr('整列')}</button>
+        <button class="mini-btn" data-act="bulk" title="${tr('装備していない COMMON と RARE（+ は除く）を分解します')}">${tr('RARE 以下をまとめて分解')}</button></span></div>
       ${this.autoMergeRow()}
       <div class="inv" data-inv="1">${cells}</div>
       <div class="addon-detail">${this.detail()}</div>`;
+    if (html === this.lastHtml && this.lastHead && this.root.contains(this.lastHead)) {
+      this.refreshUpdates();
+      return;
+    }
+    this.root.innerHTML = html;
+    this.lastHtml = html;
+    this.lastHead = this.root.firstElementChild;
     if (this.locked) this.root.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((b) => (b.disabled = true));
 
     this.bind();
+    this.refreshUpdates();
   }
 
   /** アップデート枠（実績 PATCH NOTES で解放） */
@@ -112,28 +131,28 @@ export class AddonPanel {
     if (n === 0) return '';
     const slots = Array.from({ length: n }, (_, i) => {
       const u = this.save.sing.updates[i];
-      if (!u) return `<div class="upd-slot empty" data-upd="${i}" title="COMMON・RARE 以外のアドオンをドラッグして入れる"><div class="slot"><span>空き</span></div><div class="upd-info">EPIC 以上を<br>ドラッグ</div></div>`;
-      const effects = u.ready ? itemLines(u.item) : updatePreview(u.item).map((l, k) => k === 0 ? `後: ${l}` : l);
+      if (!u) return `<div class="upd-slot empty" data-upd="${i}" title="${tr('COMMON・RARE 以外のアドオンをドラッグして入れる')}"><div class="slot"><span>${tr('空き')}</span></div><div class="upd-info">${tr('EPIC 以上を')}<br>${tr('ドラッグ')}</div></div>`;
+      const effects = u.ready ? itemLines(u.item) : updatePreview(u.item).map((l, k) => k === 0 ? tr('後: {0}', l) : l);
       return `<div class="upd-slot${u.ready ? ' ready' : ''}" data-upd="${i}">
           <div class="slot">${this.cell(u.item, false)}</div>
-          <div class="upd-info"><b>${itemName(u.item)}</b><span data-upd-text="${i}">${this.updateText(u)}</span></div>
-          ${u.ready ? '' : `<div class="upd-bar" title="今当てているパッチの進み具合"><i data-upd-bar="${i}" style="width:${(patchProgress(this.save, u) * 100).toFixed(1)}%"></i></div>`}
+          <div class="upd-info"><b>${itemName(u.item)}</b><span data-upd-text="${i}"></span></div>
+          ${u.ready ? '' : `<div class="upd-bar" title="${tr('今当てているパッチの進み具合')}"><i data-upd-bar="${i}"></i></div>`}
           <ul class="upd-effects">${effects.map((l) => `<li>${l}</li>`).join('')}</ul>
-          <button class="mini-btn${u.ready ? '' : ' danger'}" data-take="${i}">${u.ready ? '受け取る' : '取り出す'}</button>
+          <button class="mini-btn${u.ready ? '' : ' danger'}" data-take="${i}">${u.ready ? tr('受け取る') : tr('取り出す')}</button>
         </div>`;
     }).join('');
     const cicd = hasAch(this.save, ACH.cicd)
-      ? `<div class="addon-label auto-merge" title="5秒以内にアップデートが終わるアドオンを自動で + にする">自動アップデート
+      ? `<div class="addon-label auto-merge" title="${tr('5秒以内にアップデートが終わるアドオンを自動で + にする')}">${tr('自動アップデート')}
           <button class="mini-btn${this.save.sing.autoUpdate ? ' on' : ''}" data-act="cicd-toggle">${this.save.sing.autoUpdate ? 'ON' : 'OFF'}</button></div>`
       : '';
-    return `<div class="upd-col"><div class="addon-label">アップデート${UPDATE_HELP}</div>
+    return `<div class="upd-col"><div class="addon-label">${tr('アップデート{0}', UPDATE_HELP)}</div>
       <div class="upd-slots">${slots}</div>${cicd}</div>`;
   }
 
   private updateText(u: UpdateSlot): string {
-    if (u.ready) return `完了 → ${RARITIES[u.item.rarity]} +`;
+    if (u.ready) return tr('完了 → {0} +', RARITIES[u.item.rarity]);
     const n = patchesFor(this.save, u.item.id);
-    return `${u.done} / ${n} ・ ${formatDuration(updateRemaining(this.save, u))}`;
+    return tr('{0} / {1} ・ {2}', u.done, n, formatDuration(updateRemaining(this.save, u)));
   }
 
   /** 合成できるか（足りない分をフラグメントで補えるかを含む） */
@@ -186,8 +205,8 @@ export class AddonPanel {
   private autoMergeRow(): string {
     if (!rowDone(this.save, 4)) return '';
     const am = this.st.autoMerge;
-    const opts = [0, 1, 2, 3].map((r) => `<option value="${r}" ${am.upTo === r ? 'selected' : ''}>${RARITIES[r]} まで使う（${RARITIES[r + 1]} まで作る）</option>`).join('');
-    return `<div class="addon-label auto-merge">自動合成
+    const opts = [0, 1, 2, 3].map((r) => `<option value="${r}" ${am.upTo === r ? 'selected' : ''}>${tr('{0} まで使う（{1} まで作る）', RARITIES[r], RARITIES[r + 1])}</option>`).join('');
+    return `<div class="addon-label auto-merge">${tr('自動合成')}
       <button class="mini-btn${am.on ? ' on' : ''}" data-act="am-toggle">${am.on ? 'ON' : 'OFF'}</button>
       <select data-am ${am.on ? '' : 'disabled'}>${opts}</select></div>`;
   }
@@ -202,42 +221,42 @@ export class AddonPanel {
 
   private detail(): string {
     const item = this.selected === null ? undefined : itemByUid(this.st, this.selected);
-    if (!item) return '<p class="placeholder">アドオンを選ぶと、効果と入手できる場所を表示します。</p>';
+    if (!item) return `<p class="placeholder">${tr('アドオンを選ぶと、効果と入手できる場所を表示します。')}</p>`;
     const def = ADDON_BY_ID[item.id];
     const s = this.save;
     const lines = itemLines(item, { missionLevels: clearedLevels(s.missions), maxDepth: s.maxDepth, depth: s.depth, heldData: s.data });
     const equipped = isEquipped(this.st, item.uid);
     const missions = this.save.missions;
-    const { group, sub, canMerge } = this.mergeState(item);
+    const { group, sub } = this.mergeState(item);
     const mergeLabel = sub
-      ? `合成（${group.length}/3 ＋ フラグメント ${sub.cost}）`
-      : `合成（${Math.min(group.length, 3)}/3）`;
+      ? tr('合成（{0}/3 ＋ フラグメント {1}）', group.length, sub.cost)
+      : tr('合成（{0}/3）', Math.min(group.length, 3));
     const rc = rerollCost(item);
     const rerollBtn = hasUnlock(missions, 'reroll')
-      ? `<button class="mini-btn" data-act="reroll" ${this.st.fragments >= rc ? '' : 'disabled'} title="数値と追加効果を抽選し直します">リロール（-${rc}）</button>`
+      ? `<button class="mini-btn" data-act="reroll" title="${tr('数値と追加効果を抽選し直します')}">${tr('リロール（-{0}）', rc)}</button>`
       : '';
     const slots = updateSlotCount(s);
     const freeUpd = s.sing.updates.slice(0, slots).findIndex((u) => !u);
     const updBtn = slots > 0 && !equipped && canUpdateItem(item)
-      ? `<button class="mini-btn" data-act="update" ${freeUpd >= 0 ? '' : 'disabled'} title="パッチ ${patchesFor(s, item.id)} 個">アップデート → ${RARITIES[item.rarity - 2]} +</button>`
+      ? `<button class="mini-btn" data-act="update" ${freeUpd >= 0 ? '' : 'disabled'} title="${tr('パッチ {0} 個', patchesFor(s, item.id))}">${tr('アップデート → {0} +', RARITIES[item.rarity - 2])}</button>`
       : '';
     return `
       <div class="ad-head">
         <div class="addon big r${item.rarity}${item.plus ? ' plus' : ''}" style="--rc:${RARITY_COLOR[item.rarity]}"><svg viewBox="0 0 24 24">${def.icon}</svg></div>
         <div>
           <div class="ad-name">${itemName(item)}</div>
-          <div class="ad-tags"><span style="color:${RARITY_COLOR[item.rarity]}">${RARITIES[item.rarity]}</span><span>${ROLE_NAME[def.role]}</span>${equipped ? '<span class="on">装備中</span>' : ''}</div>
+          <div class="ad-tags"><span style="color:${RARITY_COLOR[item.rarity]}">${RARITIES[item.rarity]}</span><span>${ROLE_NAME[def.role]}</span>${equipped ? `<span class="on">${tr('装備中')}</span>` : ''}</div>
         </div>
       </div>
-      <ul class="ad-effects">${lines.map((l, i) => `<li class="${i > 0 ? 'extra' : ''}"${i === 0 && (item.id === BLUEPRINT || (item.id === 'miner' && item.plus)) ? ` data-bp-line="${item.uid}"` : ''}>${i > 0 ? '＋ ' : ''}${l}</li>`).join('')}</ul>
-      ${slots > 0 && canUpdateItem(item) ? `<div class="ad-upd">アップデート後（${RARITIES[item.rarity - 2]} +）: ${updatePreview(item).join(' ・ ')}</div>` : ''}
-      <div class="ad-where">入手できるステージ: <b>${bandText(def)}</b></div>
+      <ul class="ad-effects">${lines.map((l, i) => `<li class="${i > 0 ? 'extra' : ''}"${i === 0 && (item.id === BLUEPRINT || (item.id === 'miner' && item.plus)) ? ` data-bp-line="${item.uid}"` : ''}>${i > 0 ? '＋ ' : ''}${i === 0 && (item.id === BLUEPRINT || (item.id === 'miner' && item.plus)) ? '' : l}</li>`).join('')}</ul>
+      ${slots > 0 && canUpdateItem(item) ? `<div class="ad-upd">${tr('アップデート後（{0} +）: {1}', RARITIES[item.rarity - 2], updatePreview(item).join(tr(' ・ ')))}</div>` : ''}
+      <div class="ad-where">${tr('入手できるステージ:')} <b>${bandText(def)}</b></div>
       <div class="ad-actions">
-        ${equipped ? '<button class="mini-btn" data-act="unequip">外す</button>' : '<button class="mini-btn" data-act="equip">装備する</button>'}
-        <button class="mini-btn" data-act="merge" ${canMerge ? '' : 'disabled'}>${mergeLabel} → ${item.rarity < ZERO_DAY ? RARITIES[item.rarity + 1] : '-'}</button>
+        ${equipped ? `<button class="mini-btn" data-act="unequip">${tr('外す')}</button>` : `<button class="mini-btn" data-act="equip">${tr('装備する')}</button>`}
+        <button class="mini-btn" data-act="merge">${mergeLabel} → ${item.rarity < ZERO_DAY ? RARITIES[item.rarity + 1] : '-'}</button>
         ${rerollBtn}
         ${updBtn}
-        <button class="mini-btn danger" data-act="dismantle" ${equipped ? 'disabled' : ''}>分解（+${fragmentsFor(item.rarity, !!item.plus)}）</button>
+        <button class="mini-btn danger" data-act="dismantle" ${equipped ? 'disabled' : ''}>${tr('分解（+{0}）', fragmentsFor(item.rarity, !!item.plus))}</button>
       </div>`;
   }
 
@@ -247,7 +266,7 @@ export class AddonPanel {
       if (this.locked) return;
       const i = Number(b.dataset.take);
       const u = this.save.sing.updates[i];
-      if (u && !u.ready && this.save.settings.warnTakeUpdate && !confirm(`${itemName(u.item)} を取り出しますか？当てたパッチ（${u.done} 個）はリセットされます。`)) return;
+      if (u && !u.ready && this.save.settings.warnTakeUpdate && !confirm(tr('{0} を取り出しますか？当てたパッチ（{1} 個）はリセットされます。', itemName(u.item), u.done))) return;
       const err = takeUpdate(this.save, i);
       if (err) this.note(err);
       this.after();
@@ -279,7 +298,7 @@ export class AddonPanel {
     }
     if (act === 'bulk') {
       const r = dismantleUpTo(st, 1);
-      if (r.count > 0) this.note(`RARE 以下を ${r.count} 個分解しました（フラグメント +${r.fragments}）`);
+      if (r.count > 0) this.note(tr('RARE 以下を {0} 個分解しました（フラグメント +{1}）', r.count, r.fragments));
       return this.after();
     }
     if (uid === null) return;
@@ -288,7 +307,7 @@ export class AddonPanel {
     switch (act) {
       case 'equip': {
         const free = st.equipped.indexOf(null);
-        const err = free < 0 ? '空いているスロットがありません。ドラッグして入れ替えてください' : equip(st, uid, free);
+        const err = free < 0 ? tr('空いているスロットがありません。ドラッグして入れ替えてください') : equip(st, uid, free);
         if (err) this.note(err);
         break;
       }
@@ -298,7 +317,7 @@ export class AddonPanel {
         break;
       }
       case 'dismantle': {
-        if (item.rarity >= 3 && this.save.settings.warnDismantle && !confirm(`${itemName(item)} [${RARITIES[item.rarity]}] を分解しますか？`)) return;
+        if (item.rarity >= 3 && this.save.settings.warnDismantle && !confirm(tr('{0} [{1}] を分解しますか？', itemName(item), RARITIES[item.rarity]))) return;
         dismantle(st, uid);
         this.selected = null;
         break;
@@ -326,7 +345,7 @@ export class AddonPanel {
         this.selected = made.uid;
         showToast({
           kind: 'COMPILE', title: `${itemName(made)} <span style="color:${RARITY_COLOR[made.rarity]}">[${RARITIES[made.rarity]}]</span>`,
-          body: '合成に成功しました', color: RARITY_COLOR[made.rarity], icon: ADDON_BY_ID[made.id].icon,
+          body: tr('合成に成功しました'), color: RARITY_COLOR[made.rarity], icon: ADDON_BY_ID[made.id].icon,
         });
         return this.after('merge');
       }
@@ -390,7 +409,7 @@ export class AddonPanel {
         const t = target(e.clientX, e.clientY);
         if (!t) return;
         if (this.locked) {
-          this.note('ミッションに挑戦中のため、アドオンは変更できません');
+          this.note(tr('ミッションに挑戦中のため、アドオンは変更できません'));
           return;
         }
         const st = this.st;

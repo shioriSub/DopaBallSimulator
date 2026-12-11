@@ -89,6 +89,8 @@ export interface SaveData {
   story: { prestige: boolean; singularity: boolean };
   /** 新しく解放されたことを知らせるため、光らせるタブ（アドオンは addons.glow） */
   tabGlow: string[];
+  /** 辞典に載った用語の id（一度載ったら消えない） */
+  glossary: string[];
 }
 
 export interface AddonState {
@@ -134,6 +136,7 @@ export function newSave(): SaveData {
     sing: newSingularityState(),
     story: { prestige: false, singularity: false },
     tabGlow: [],
+    glossary: [],
   };
 }
 
@@ -153,6 +156,7 @@ export function loadSave(): SaveData {
       sing: mergeSingularity(base.sing, parsed.sing),
       story: { ...base.story, ...(parsed.story ?? {}) },
       tabGlow: Array.isArray(parsed.tabGlow) ? parsed.tabGlow : [],
+      glossary: Array.isArray(parsed.glossary) ? parsed.glossary : [],
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
       addons: migrateAddons({ ...base.addons, ...(parsed.addons ?? {}) }, parsed.addons?.valuesVersion ?? 1),
       missions: {

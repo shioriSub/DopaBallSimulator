@@ -5,6 +5,7 @@
 import { Application } from 'pixi.js';
 import './style.css';
 import { ACHIEVEMENTS, checkAchievements, ROWS, rowDone } from './achievements';
+import { addTerm, syncGlossary } from './glossary';
 import { Decimal, log10 } from './big';
 import { ADDON_BY_ID, INVENTORY_CAP, itemName, MAX_SLOTS, RARITIES, RARITY_COLOR, type AddonItem } from './addons';
 import { Sfx } from './audio';
@@ -34,6 +35,10 @@ import { hpRatio, StageSim } from './sim';
 import { costAt, isLocked, isMaxed, quote, UPGRADE_BY_ID, UPGRADES } from './upgrades';
 import { Ui } from './ui';
 import { cssColor, zoneColor } from './zone';
+import { applyStaticText, saveLang, tr } from './i18n';
+
+// index.html の決まった文字・タイトル・フォントを、選んだ言語にする
+applyStaticText();
 
 const save = loadSave();
 // 途中でページを閉じたミッションは取りやめにする
@@ -244,6 +249,12 @@ const ui = new Ui(save, {
     ui.refreshAll();
     writeSave(save);
   },
+  changeLanguage(lang) {
+    // アドオンの説明などは読み込んだときに作るので、保存してから読み込み直す
+    writeSave(save);
+    saveLang(lang);
+    location.reload();
+  },
   resetSave() {
     clearSave();
     Object.assign(save, newSave());
@@ -328,7 +339,7 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     // 深度100をクリアしたら、挑戦中のプレステージミッションが終わる
     const pm = checkPMissionClear(save);
     if (pm) {
-      showToast({ kind: 'PRESTIGE MISSION CLEAR', title: pm.name, body: `弱体化が解けました<br>報酬: ${pm.reward}`, sticky: true, color: '#c58bff', icon: pm.icon });
+      showToast({ kind: 'PRESTIGE MISSION CLEAR', title: pm.name, body: `${tr('弱体化が解けました')}<br>${tr('報酬: {0}', pm.reward)}`, sticky: true, color: '#c58bff', icon: pm.icon });
       sim.stats = currentStats(save);
       ui.refreshAll();
     }
@@ -344,9 +355,10 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     writeSave(save);
   }
   if (ev.failed) {
-    const cause = sim.balls.length === 0 ? 'ウイルスが全滅した' : '逆探知された';
-    const reason = save.missions.active ? `ミッション失敗: ${cause}`
-      : save.depth > 1 ? `${cause} ／ ${save.depth - 1}F へ後退` : cause;
+    addTerm(save, 'fail');
+    const cause = sim.balls.length === 0 ? tr('ウイルスが全滅した') : tr('逆探知された');
+    const reason = save.missions.active ? tr('ミッション失敗: {0}', cause)
+      : save.depth > 1 ? tr('{0} ／ {1}F へ後退', cause, save.depth - 1) : cause;
     renderer.onFail(reason);
     sfx.fail();
     sfx.alarm(0);
@@ -364,12 +376,12 @@ function onMissionClear(id: MissionId, diff: number): void {
     save.stats.smMissionClears++;
     save.stats.smRunClears++;
   }
-  let body = reward ? `報酬: ${reward.text}` : 'クリア済みのレベルのため、報酬はありません';
+  let body = reward ? tr('報酬: {0}', reward.text) : tr('クリア済みのレベルのため、報酬はありません');
   if (reward?.addon) {
     if (grantZeroDay(save, reward.addon, Math.random)) runAutoMerge();
-    else body = `${ADDON_BY_ID[reward.addon].name}（ZERO-DAY）はすでに持っているため、もらえませんでした`;
+    else body = tr('{0}（ZERO-DAY）はすでに持っているため、もらえませんでした', ADDON_BY_ID[reward.addon].name);
   }
-  showToast({ kind: 'MISSION CLEAR', title: `${def.name} レベル${diff}`, body, sticky: !!reward, color: '#9fffd8', icon: def.icon });
+  showToast({ kind: 'MISSION CLEAR', title: tr('{0} レベル{1}', def.name, diff), body, sticky: !!reward, color: '#9fffd8', icon: def.icon });
   sim.stats = currentStats(save);
   ui.refreshAll();
 }
@@ -383,7 +395,7 @@ function onDrop(item: AddonItem): void {
   showToast({
     kind: 'ADD-ON DROP',
     title: `${itemName(item)} <span style="color:${RARITY_COLOR[item.rarity]}">[${RARITIES[item.rarity]}]</span>`,
-    body: result === 'dismantled' ? 'インベントリがいっぱいのため、自動で分解してフラグメントにしました' : undefined,
+    body: result === 'dismantled' ? tr('インベントリがいっぱいのため、自動で分解してフラグメントにしました') : undefined,
     color: RARITY_COLOR[item.rarity],
     icon: def.icon,
   });
@@ -396,9 +408,9 @@ function runSingularity(): void {
   const result = doSingularity(save);
   if (!result) return;
   showToast({
-    kind: 'SINGULARITY', title: `${save.sing.count}回目のシンギュラリティ`,
-    body: 'キー・プレステージスキル・プレステージミッションもリセットして、深度1から侵入をやり直します'
-      + (result.warmKeys ? `<br>WARM START: +${result.warmKeys} キー` : ''),
+    kind: 'SINGULARITY', title: tr('{0}回目のシンギュラリティ', save.sing.count),
+    body: tr('キー・プレステージスキル・プレステージミッションもリセットして、深度1から侵入をやり直します')
+      + (result.warmKeys ? `<br>${tr('WARM START: +{0} キー', result.warmKeys)}` : ''),
     sticky: true, color: '#7dffef',
   });
   showReplay(result);
@@ -419,8 +431,8 @@ function runPrestige(auto: boolean): void {
   const result = doPrestige(save);
   if (!result) return;
   showToast({
-    kind: auto ? 'AUTO PRESTIGE' : 'PRESTIGE', title: `+${result.keys} キー`,
-    body: `${save.prestige.count}回目のプレステージ。深度1から侵入をやり直します`, sticky: !auto, color: '#c58bff',
+    kind: auto ? 'AUTO PRESTIGE' : 'PRESTIGE', title: tr('+{0} キー', result.keys),
+    body: tr('{0}回目のプレステージ。深度1から侵入をやり直します', save.prestige.count), sticky: !auto, color: '#c58bff',
   });
   showReplay(result);
   afterReset();
@@ -430,10 +442,10 @@ function runPrestige(auto: boolean): void {
 /** DEJA VU の報酬で、もう一度クリアしたことになった通常ミッションを知らせる */
 function showReplay(result: ResetResult): void {
   if (result.replayedLevels === 0) return;
-  const got = result.zeroDays.map((i) => `${itemName(i)}（ZERO-DAY）`).join('、');
+  const got = result.zeroDays.map((i) => tr('{0}（ZERO-DAY）', itemName(i))).join(tr('、'));
   showToast({
-    kind: 'MISSION REPLAY', title: `通常ミッション ${result.replayedLevels} レベル分をクリア済みに`,
-    body: got ? `報酬: ${got}` : undefined, color: '#9fffd8',
+    kind: 'MISSION REPLAY', title: tr('通常ミッション {0} レベル分をクリア済みに', result.replayedLevels),
+    body: got ? tr('報酬: {0}', got) : undefined, color: '#9fffd8',
   });
   runAutoMerge();
 }
@@ -478,7 +490,7 @@ function singTick(dt: number): void {
   for (const item of tickUpdates(save, dt)) {
     showToast({
       kind: 'UPDATE COMPLETE', title: `${itemName(item)} <span style="color:${RARITY_COLOR[item.rarity]}">[${RARITIES[item.rarity]}]</span>`,
-      body: 'アップデートが終わりました。アドオンのタブのアップデート枠から受け取れます', color: RARITY_COLOR[item.rarity], icon: ADDON_BY_ID[item.id].icon,
+      body: tr('アップデートが終わりました。アドオンのタブのアップデート枠から受け取れます'), color: RARITY_COLOR[item.rarity], icon: ADDON_BY_ID[item.id].icon,
     });
     changed = true;
   }
@@ -486,7 +498,7 @@ function singTick(dt: number): void {
   const made = runCiCd(save);
   if (made.length > 0) {
     for (const m of made) noteItem(save, m);
-    showToast({ kind: 'AUTO UPDATE', title: `${made.length} 個のアドオンを + にしました`, color: '#7dffef' });
+    showToast({ kind: 'AUTO UPDATE', title: tr('{0} 個のアドオンを + にしました', made.length), color: '#7dffef' });
     changed = true;
   }
   // BACKLOG
@@ -498,8 +510,8 @@ function singTick(dt: number): void {
       const got = backlogClear(save);
       if (got) {
         showToast({
-          kind: 'BACKLOG', title: `${MISSION_BY_ID[got.id].name} レベル${got.diff} をクリアした状態にしました`,
-          body: got.item ? `報酬: ${itemName(got.item)}（ZERO-DAY）` : undefined, color: '#9fffd8',
+          kind: 'BACKLOG', title: tr('{0} レベル{1} をクリアした状態にしました', MISSION_BY_ID[got.id].name, got.diff),
+          body: got.item ? tr('報酬: {0}（ZERO-DAY）', itemName(got.item)) : undefined, color: '#9fffd8',
         });
         runAutoMerge();
         changed = true;
@@ -524,7 +536,7 @@ function runAutoMerge(): void {
     noteItem(save, m, true);
     showToast({
       kind: 'AUTO COMPILE', title: `${itemName(m)} <span style="color:${RARITY_COLOR[m.rarity]}">[${RARITIES[m.rarity]}]</span>`,
-      body: '自動で合成しました', color: RARITY_COLOR[m.rarity], icon: ADDON_BY_ID[m.id].icon,
+      body: tr('自動で合成しました'), color: RARITY_COLOR[m.rarity], icon: ADDON_BY_ID[m.id].icon,
     });
   }
 }
@@ -535,7 +547,7 @@ function updateAchievements(): void {
   if (got.length === 0) return;
   for (const a of got) {
     showToast({
-      kind: 'ACHIEVEMENT UNLOCKED', title: a.name, body: `${a.desc}<br>報酬: ${a.rewardText}`,
+      kind: 'ACHIEVEMENT UNLOCKED', title: a.name, body: `${a.desc}<br>${tr('報酬: {0}', a.rewardText)}`,
       sticky: true, color: '#ffd166',
       icon: '<path d="M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 13v4M8 21h8M10 17h4v4h-4z"/>',
     });
@@ -548,15 +560,15 @@ function updateAchievements(): void {
     if (r.row === 1 && !save.missionsUnlocked) {
       save.missionsUnlocked = true;
       save.tabGlow.push('mission');
-      showToast({ kind: 'ROW COMPLETE', title: 'ミッション解放', body: '実績の2行目をそろえました。「ミッション」タブから挑戦できます', sticky: true, color: '#9fffd8' });
+      showToast({ kind: 'ROW COMPLETE', title: tr('ミッション解放'), body: tr('実績の2行目をそろえました。「ミッション」タブから挑戦できます'), sticky: true, color: '#9fffd8' });
     }
     if (r.row >= 2) {
       applyRowRewards();
       if (r.row === 4) runAutoMerge();
       if (r.row === ROW_SINGULARITY) save.tabGlow.push('singularity');
-      const where = r.row === ROW_SINGULARITY ? '<br>「シンギュラリティ」タブが使えるようになりました'
-        : r.row === ROW_SMISSION ? '<br>ミッションのタブの「シンギュラリティミッション」から挑戦できます' : '';
-      showToast({ kind: 'ROW COMPLETE', title: r.rewardText, body: `実績の${r.row + 1}行目をそろえました${where}`, sticky: true, color: '#9fffd8' });
+      const where = r.row === ROW_SINGULARITY ? `<br>${tr('「シンギュラリティ」タブが使えるようになりました')}`
+        : r.row === ROW_SMISSION ? `<br>${tr('ミッションのタブの「シンギュラリティミッション」から挑戦できます')}` : '';
+      showToast({ kind: 'ROW COMPLETE', title: r.rewardText, body: tr('実績の{0}行目をそろえました{1}', r.row + 1, where), sticky: true, color: '#9fffd8' });
       if (r.row === ROW_APOCALYPSE && !save.sing.apocalypse) {
         save.sing.apocalypse = true;
         showApocalypse();
@@ -596,8 +608,8 @@ function unlockAddons(): void {
   st.items.push(item);
   noteItem(save, item);
   showToast({
-    kind: 'ROW COMPLETE', title: 'アドオン解放',
-    body: `${ADDON_BY_ID.boost.name} <span style="color:${RARITY_COLOR[1]}">[RARE]</span> を入手しました。<br>光っている「アドオン」タブから装備できます`,
+    kind: 'ROW COMPLETE', title: tr('アドオン解放'),
+    body: `${tr('{0} を入手しました。', `${ADDON_BY_ID.boost.name} <span style="color:${RARITY_COLOR[1]}">[RARE]</span>`)}<br>${tr('光っている「アドオン」タブから装備できます')}`,
     sticky: true, color: RARITY_COLOR[1], icon: ADDON_BY_ID.boost.icon,
   });
 }
@@ -654,6 +666,7 @@ app.ticker.add((ticker) => {
   if (started && achTimer > 0.5) {
     achTimer = 0;
     updateAchievements();
+    syncGlossary(save);
   }
   uiTimer += dt;
   if (uiTimer > 0.2) {
@@ -666,7 +679,7 @@ app.ticker.add((ticker) => {
       if (save.addons.unlocked) {
         for (const it of tickEquipped(save.addons, elapsed)) {
           showToast({
-            kind: 'BLUEPRINT', title: `${itemName(it)} の効果が切れました`, body: '左隣のアドオンの効果のコピーが止まりました（次のステージから）',
+            kind: 'BLUEPRINT', title: tr('{0} の効果が切れました', itemName(it)), body: tr('左隣のアドオンの効果のコピーが止まりました（次のステージから）'),
             color: RARITY_COLOR[it.rarity], icon: ADDON_BY_ID[it.id].icon,
           });
           ui.refreshAll();

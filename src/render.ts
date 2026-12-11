@@ -2,6 +2,7 @@
  * ボールのエリアの描画（PixiJS）。
  * 計算は StageSim が行い、ここでは見た目と演出だけを担当する。
  */
+import { bodyFont } from './i18n';
 import { Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { BALL_R, FIELD_H, FIELD_W, LAYER_THICK } from './config';
 import { formatNum } from './format';
@@ -35,7 +36,7 @@ interface Popup {
 }
 
 const MAX_PARTICLES = 700;
-const FONT = 'Orbitron, "Noto Sans JP", sans-serif';
+const FONT = `Orbitron, ${bodyFont()}, sans-serif`;
 
 export class FieldRenderer {
   readonly root = new Container();

@@ -5,6 +5,7 @@
 import { Decimal, type DecimalSource } from './big';
 import { formatBytes, formatNum } from './format';
 import { addMods, emptyMods, type ModKey, type Mods } from './mods';
+import { tr } from './i18n';
 
 export type AddonId =
   | 'boost' | 'stealth' | 'miner'
@@ -122,7 +123,7 @@ const pct = (v: number) => {
 };
 
 /** 回数の表示（2回分、4.5回分） */
-const times = (v: number) => `${trim2(v)}回分`;
+const times = (v: number) => tr('{0}回分', trim2(v));
 const trim2 = (v: number) => String(Math.round(v * 100) / 100);
 const trim3 = (v: number) => String(Math.round(v * 1000) / 1000);
 /** 小さな割合の表示（0.0025% など） */
@@ -130,158 +131,158 @@ const pctFine = (v: number) => `${Number((v * 100).toPrecision(2))}%`;
 /** Blueprint の効果時間の表示（分の値） */
 const minutes = (v: number) => {
   const s = Math.round(v * 60);
-  return s % 60 === 0 ? `${s / 60}分` : `${Math.floor(s / 60)}分${s % 60}秒`;
+  return s % 60 === 0 ? tr('{0}分', s / 60) : tr('{0}分{1}秒', Math.floor(s / 60), s % 60);
 };
 /** 残り時間の表示（「1時間2分」「3分4秒」） */
 export function formatLeft(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (h > 0) return `${h}時間${m}分`;
-  return m > 0 ? `${m}分${s % 60}秒` : `${s}秒`;
+  if (h > 0) return tr('{0}時間{1}分', h, m);
+  return m > 0 ? tr('{0}分{1}秒', m, s % 60) : tr('{0}秒', s);
 }
 /** 浅いステージで効くもの（Exfiltration など）が、今選んでいる深度で効くか */
-const shallowNow = (c: EffectContext) => (c.depth < c.maxDepth ? `深度${c.depth}では有効` : `深度${c.depth}では無効（深度${c.maxDepth - 1}まで有効）`);
+const shallowNow = (c: EffectContext) => (c.depth < c.maxDepth ? tr('深度{0}では有効', c.depth) : tr('深度{0}では無効（深度{1}まで有効）', c.depth, c.maxDepth - 1));
 
 export const ADDONS: AddonDef[] = [
   {
     id: 'boost', name: 'Boost.sh', role: 'short', band: [1, 10], key: 'powerPct',
-    values: [0.25, 0.40, 0.60, 0.90, 1.30], text: (v) => `ボール威力 +${pct(v)}`,
+    values: [0.25, 0.40, 0.60, 0.90, 1.30], text: (v) => tr('ボール威力 +{0}', pct(v)),
     icon: '<path d="M12 3l6 7h-4v6h-4v-6H6z"/><path d="M8 20h8"/>',
   },
   {
     id: 'stealth', name: 'StealthProxy', role: 'long', band: [1, 10], key: 'traceRedPct',
-    values: [0.06, 0.09, 0.12, 0.16, 0.20], text: (v) => `逆探知速度 -${pct(v)}`,
+    values: [0.06, 0.09, 0.12, 0.16, 0.20], text: (v) => tr('逆探知速度 -{0}', pct(v)),
     icon: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20L20 4"/>',
   },
   {
     id: 'miner', name: 'DataMiner', role: 'farm', band: [1, 10], key: 'dataPct',
-    values: [0.50, 0.80, 1.20, 1.80, 2.60], text: (v) => `獲得データ量 +${pct(v)}`,
+    values: [0.50, 0.80, 1.20, 1.80, 2.60], text: (v) => tr('獲得データ量 +{0}', pct(v)),
     icon: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M12 15v6M9 18l3 3 3-3"/>',
   },
   {
     id: 'overclock', name: 'Overclock', role: 'short', band: [11, 20], key: 'speedPct',
-    values: [0.10, 0.15, 0.20, 0.28, 0.38], text: (v) => `ボール速度 +${pct(v)}`,
+    values: [0.10, 0.15, 0.20, 0.28, 0.38], text: (v) => tr('ボール速度 +{0}', pct(v)),
     icon: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l5-6"/><path d="M8 21h8"/>',
   },
   {
-    id: 'rootkit', name: 'Rootkit', role: 'long', band: [11, 20], key: 'bossPowerPct',
-    values: [0.60, 1.00, 1.50, 2.20, 3.20], text: (v) => `ボス戦でのボール威力 +${pct(v)}`,
+    id: 'rootkit', name: 'Rootkit', role: 'long', band: [11, 20], key: 'bossMissionPowerPct',
+    values: [0.60, 1.00, 1.50, 2.20, 3.20], text: (v) => tr('ボス戦と通常ミッションでのボール威力 +{0}', pct(v)),
     icon: '<path d="M12 3v8"/><path d="M12 11c-3 0-6 3-7 9M12 11c3 0 6 3 7 9M12 11v10"/>',
   },
   {
     id: 'cache', name: 'CachePoison', role: 'farm', band: [11, 20], key: 'clearPct',
-    values: [1.0, 1.6, 2.5, 4.0, 6.0], text: (v) => `クリアボーナス +${pct(v)}`,
+    values: [1.0, 1.6, 2.5, 4.0, 6.0], text: (v) => tr('クリアボーナス +{0}', pct(v)),
     icon: '<rect x="4" y="4" width="16" height="16"/><path d="M8 9h8M8 13h8M8 17h4"/><circle cx="17" cy="17" r="2"/>',
   },
   {
     id: 'brute', name: 'BruteForce', role: 'short', band: [21, 30], key: 'topLayersPct',
-    values: [1.0, 1.6, 2.5, 4.0, 6.0], text: (v) => `最初の3枚の層へのダメージ +${pct(v)}`,
+    values: [1.0, 1.6, 2.5, 4.0, 6.0], text: (v) => tr('最初の3枚の層へのダメージ +{0}', pct(v)),
     icon: '<path d="M14 3l7 7-3 3-7-7z"/><path d="M12 9L3 18l3 3 9-9"/>',
   },
   {
     id: 'replicator', name: 'Replicator', role: 'long', band: [21, 30], key: 'replicatorPct',
-    values: [0.12, 0.16, 0.20, 0.26, 0.34], text: (v) => `増殖のとき、今のボール数の ${pct(v)} を追加`,
+    values: [0.12, 0.16, 0.20, 0.26, 0.34], text: (v) => tr('増殖のとき、今のボール数の {0} を追加', pct(v)),
     icon: '<circle cx="8" cy="9" r="4"/><circle cx="16" cy="15" r="4"/><path d="M18 3v4M16 5h4"/>',
   },
   {
     id: 'sniffer', name: 'PacketSniffer', role: 'farm', band: [21, 30], key: 'dropPt',
-    values: [0.03, 0.05, 0.07, 0.10, 0.14], text: (v) => `アドオンのドロップ率 +${pct(v).replace('%', 'pt')}`,
+    values: [0.03, 0.05, 0.07, 0.10, 0.14], text: (v) => tr('アドオンのドロップ率 +{0}', pct(v).replace('%', 'pt')),
     icon: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/>',
   },
   {
     id: 'exploit', name: 'Exploit', role: 'short', band: [31, 40], key: 'critChance',
-    values: [0.10, 0.13, 0.17, 0.22, 0.28], text: (v) => `クリティカル率 +${pct(v)}（クリティカルはダメージ3倍）`,
+    values: [0.10, 0.13, 0.17, 0.22, 0.28], text: (v) => tr('クリティカル率 +{0}（クリティカルはダメージ3倍）', pct(v)),
     icon: '<path d="M12 2v6M12 16v6M2 12h6M16 12h6"/><path d="M10 10l4 4M14 10l-4 4"/>',
   },
   {
     id: 'overflow', name: 'BufferOverflow', role: 'long', band: [31, 40], key: 'hitGainPct',
-    values: [0.25, 0.40, 0.60, 0.90, 1.30], text: (v) => `衝突ごとの威力上昇 +${pct(v)}`,
+    values: [0.25, 0.40, 0.60, 0.90, 1.30], text: (v) => tr('衝突ごとの威力上昇 +{0}', pct(v)),
     icon: '<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7M12 11V3M16 11V7"/>',
   },
   {
     id: 'ransom', name: 'Ransomware', role: 'farm', band: [31, 40], key: 'ransomPct',
-    values: [0.02, 0.03, 0.045, 0.065, 0.09], text: (v) => `クリアした時点で、逆探知ゲージの残り1%ごとにクリアボーナス +${pct(v)}`,
-    now: (v) => `ゲージが50%残っていれば +${pct(v * 50)}`,
+    values: [0.02, 0.03, 0.045, 0.065, 0.09], text: (v) => tr('クリアした時点で、逆探知ゲージの残り1%ごとにクリアボーナス +{0}', pct(v)),
+    now: (v) => tr('ゲージが50%残っていれば +{0}', pct(v * 50)),
     icon: '<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><path d="M12 14v4"/>',
   },
   {
     id: 'overload', name: 'Overload', role: 'short', band: [41, 50], key: 'powerPct',
     values: [3.0, 4.0, 5.5, 7.5, 10.0], penalty: { hitGainCutPct: 0.5 },
-    text: (v) => `ボール威力 +${pct(v)}（代償: 衝突ごとの威力上昇 -50%）`,
+    text: (v) => tr('ボール威力 +{0}（代償: 衝突ごとの威力上昇 -50%）', pct(v)),
     icon: '<path d="M13 2L5 14h6l-2 8 8-12h-6z"/>',
   },
   {
     id: 'chain', name: 'ChainReaction', role: 'long', band: [41, 50], key: 'critChainHits',
     values: [2, 3, 4.5, 6.5, 9],
-    text: (v) => `クリティカルのたびに、ボールの威力が「衝突ごとの威力上昇」の ${times(v)} 追加で上がる`,
+    text: (v) => tr('クリティカルのたびに、ボールの威力が「衝突ごとの威力上昇」の {0} 追加で上がる', times(v)),
     icon: '<circle cx="5" cy="12" r="3"/><circle cx="19" cy="6" r="3"/><circle cx="19" cy="18" r="3"/><path d="M8 11l8-4M8 13l8 4"/>',
   },
   {
     id: 'phishing', name: 'Phishing', role: 'farm', band: [41, 50], key: 'critDataPct',
-    values: [0.01, 0.016, 0.025, 0.04, 0.06], text: (v) => `クリティカルのたびに、層1枚分のデータの ${pct(v)} を獲得`,
+    values: [0.01, 0.016, 0.025, 0.04, 0.06], text: (v) => tr('クリティカルのたびに、層1枚分のデータの {0} を獲得', pct(v)),
     icon: '<path d="M12 3v11a4 4 0 0 1-8 0"/><path d="M4 14l-1-3"/><circle cx="12" cy="3" r="1"/><path d="M15 10l5-3M15 14h6"/>',
   },
   {
     id: 'heartbleed', name: 'Heartbleed', role: 'short', band: [51, 60], key: 'halfHpCrit',
     values: [0.2, 0.28, 0.38, 0.5, 0.65], penalty: { noData: 1 },
-    text: (v) => `耐久値が半分を切った層へのクリティカル率 +${pct(v)}（代償: データが手に入らない）`,
+    text: (v) => tr('耐久値が半分を切った層へのクリティカル率 +{0}（代償: データが手に入らない）', pct(v)),
     icon: '<path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-3 4.5 4.5 0 0 1 8 3c0 6-8 11-8 11z"/><path d="M12 8v6M12 17v1"/>',
   },
   {
     id: 'forkbomb', name: 'ForkBomb', role: 'long', band: [51, 60], key: 'splitAdd',
-    values: [8, 12, 18, 26, 38], text: (v) => `増殖数 +${Math.round(v)} 個`,
+    values: [8, 12, 18, 26, 38], text: (v) => tr('増殖数 +{0} 個', Math.round(v)),
     icon: '<circle cx="12" cy="19" r="2"/><path d="M12 17V12M12 12L6 6M12 12l6-6M12 12V4"/><circle cx="6" cy="5" r="1.5"/><circle cx="18" cy="5" r="1.5"/><circle cx="12" cy="3" r="1.5"/>',
   },
   {
     id: 'darkmarket', name: 'DarkMarket', role: 'farm', band: [51, 60], key: 'clearFragments',
-    values: [0.1, 0.16, 0.25, 0.4, 0.6], text: (v) => `ステージクリアのたびに、フラグメント +${trim2(v)}`,
+    values: [0.1, 0.16, 0.25, 0.4, 0.6], text: (v) => tr('ステージクリアのたびに、フラグメント +{0}', trim2(v)),
     icon: '<path d="M4 9l2-5h12l2 5"/><path d="M4 9h16v11H4z"/><path d="M9 20v-6h6v6"/>',
   },
   {
     id: 'ddos', name: 'DDoS', role: 'short', band: [61, 70], key: 'startBallsPct',
-    values: [1.0, 1.5, 2.2, 3.2, 4.5], text: (v) => `初期ボール数 +${pct(v)}`,
+    values: [1.0, 1.5, 2.2, 3.2, 4.5], text: (v) => tr('初期ボール数 +{0}', pct(v)),
     icon: '<circle cx="12" cy="12" r="2"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4M6.3 6.3l2.8 2.8M14.9 14.9l2.8 2.8M6.3 17.7l2.8-2.8M14.9 9.1l2.8-2.8"/>',
   },
   {
     id: 'botnet', name: 'Botnet', role: 'long', band: [61, 70], key: 'capHitGainPct',
-    values: [0.6, 1.0, 1.5, 2.2, 3.2], text: (v) => `ボールが上限に達している間、衝突ごとの威力上昇 +${pct(v)}`,
+    values: [0.6, 1.0, 1.5, 2.2, 3.2], text: (v) => tr('ボールが上限に達している間、衝突ごとの威力上昇 +{0}', pct(v)),
     icon: '<rect x="9" y="3" width="6" height="5"/><rect x="3" y="16" width="6" height="5"/><rect x="15" y="16" width="6" height="5"/><path d="M12 8v4M6 16v-4h12v4"/>',
   },
   {
     id: 'cryptojacker', name: 'Cryptojacker', role: 'farm', band: [61, 70], key: 'capClearPct',
-    values: [1.5, 2.4, 3.6, 5.2, 7.5], text: (v) => `クリアした時点でボールが上限に達していれば、クリアボーナス ×${trim2(1 + v)}`,
+    values: [1.5, 2.4, 3.6, 5.2, 7.5], text: (v) => tr('クリアした時点でボールが上限に達していれば、クリアボーナス ×{0}', trim2(1 + v)),
     icon: '<circle cx="12" cy="12" r="8"/><path d="M14.5 9.5a3 3 0 1 0 0 5M12 6v2M12 16v2"/>',
   },
   {
     id: 'sqli', name: 'SQLInjection', role: 'short', band: [71, 80], key: 'critMultAdd',
-    values: [1.5, 2.2, 3.0, 4.2, 6.0], text: (v) => `クリティカルのダメージ倍率 +${trim2(v)}倍`,
+    values: [1.5, 2.2, 3.0, 4.2, 6.0], text: (v) => tr('クリティカルのダメージ倍率 +{0}倍', trim2(v)),
     icon: '<ellipse cx="12" cy="5" rx="7" ry="2.5"/><path d="M5 5v10c0 1.4 3.1 2.5 7 2.5"/><path d="M19 5v6"/><path d="M15 14l3 3-3 3M21 20h-2"/>',
   },
   {
     id: 'privesc', name: 'PrivilegeEscalation', role: 'long', band: [71, 80], key: 'timePowerPct',
-    values: [0.25, 0.38, 0.55, 0.80, 1.10], text: (v) => `同じ層を攻撃している間、ボール威力が1秒ごとに +${pct(v)}（層を壊すと元に戻る）`,
+    values: [0.25, 0.38, 0.55, 0.80, 1.10], text: (v) => tr('同じ層を攻撃している間、ボール威力が1秒ごとに +{0}（層を壊すと元に戻る）', pct(v)),
     icon: '<path d="M4 20h4v-5h4v-5h4V5h4"/><path d="M14 5h6v6"/>',
   },
   {
     id: 'keylogger', name: 'Keylogger', role: 'farm', band: [71, 80], key: 'dropUpgrade',
-    values: [0.05, 0.08, 0.12, 0.18, 0.26], text: (v) => `ステージクリアでアドオンが落ちたとき、${pct(v)} の確率でレア度が1段階上がる`,
+    values: [0.05, 0.08, 0.12, 0.18, 0.26], text: (v) => tr('ステージクリアでアドオンが落ちたとき、{0} の確率でレア度が1段階上がる', pct(v)),
     icon: '<rect x="2" y="7" width="20" height="11"/><path d="M6 11h1M10 11h1M14 11h1M18 11h1M7 15h10"/>',
   },
   {
     id: 'payload', name: 'Payload', role: 'short', band: [81, 90], key: 'missionLevelPowerPct',
-    values: [0.10, 0.16, 0.24, 0.35, 0.50], text: (v) => `クリアしたミッションのレベル1つごとに、ボール威力 +${pct(v)}`,
-    now: (v, c) => `現在 +${pct(v * c.missionLevels)}（${c.missionLevels} レベル分）`,
+    values: [0.10, 0.16, 0.24, 0.35, 0.50], text: (v) => tr('クリアしたミッションのレベル1つごとに、ボール威力 +{0}', pct(v)),
+    now: (v, c) => tr('現在 +{0}（{1} レベル分）', pct(v * c.missionLevels), c.missionLevels),
     icon: '<path d="M12 2l3 6-3 2-3-2z"/><path d="M9 8l-3 9h12l-3-9"/><path d="M8 21h8"/>',
   },
   {
     id: 'persistence', name: 'Persistence', role: 'long', band: [81, 90], key: 'reviveDrop',
-    values: [0.2, 0.3, 0.4, 0.5, 0.65], text: (v) => `逆探知ゲージが満タンになったとき、1ステージに1回だけゲージを ${pct(1 - v)} まで戻して続ける`,
+    values: [0.2, 0.3, 0.4, 0.5, 0.65], text: (v) => tr('逆探知ゲージが満タンになったとき、1ステージに1回だけゲージを {0} まで戻して続ける', pct(1 - v)),
     icon: '<path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/><path d="M12 8v4l3 2"/>',
   },
   {
     id: 'exfiltration', name: 'Exfiltration', role: 'farm', band: [81, 90], key: 'shallowClearPct',
-    values: [2.0, 3.0, 4.5, 6.5, 9.0], text: (v) => `最も深く到達した深度より浅いステージでは、クリアボーナス ×${trim2(1 + v)}`,
+    values: [2.0, 3.0, 4.5, 6.5, 9.0], text: (v) => tr('最も深く到達した深度より浅いステージでは、クリアボーナス ×{0}', trim2(1 + v)),
     now: (_v, c) => shallowNow(c),
     icon: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v4h16v-4"/>',
   },
@@ -289,24 +290,24 @@ export const ADDONS: AddonDef[] = [
     // 主効果の値は効果時間（分。ぶれはない）。装備している間だけ時間が減り、リロールしても元に戻らない
     id: 'blueprint', name: 'Blueprint', role: 'short', band: [91, 100],
     values: [3, 5, 8, 11, 15],
-    text: (v) => `左隣のスロットのアドオンの効果（追加効果を含む）をコピーする。効果時間 ${minutes(v)}（装備している間だけ減る）`,
+    text: (v) => tr('左隣のスロットのアドオンの効果（追加効果を含む）をコピーする。効果時間 {0}（装備している間だけ減る）', minutes(v)),
     icon: '<rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 9v12"/><path d="M13 13h5v5h-5z" stroke-dasharray="2 1.5"/>',
   },
   {
     id: 'daemon', name: 'Daemon', role: 'long', band: [91, 100], key: 'heldDataHitGain',
-    values: [0.05, 0.08, 0.12, 0.18, 0.26], text: (v) => `所持データに応じて、衝突ごとの威力上昇 +（所持データの4乗根 × ${trim2(v)}）`,
-    now: (v, c) => `現在 +${formatNum(Decimal.max(0, c.heldData).pow(0.25).mul(v))}（所持データ ${formatBytes(c.heldData)}）`,
+    values: [0.05, 0.08, 0.12, 0.18, 0.26], text: (v) => tr('所持データに応じて、衝突ごとの威力上昇 +（所持データの4乗根 × {0}）', trim2(v)),
+    now: (v, c) => tr('現在 +{0}（所持データ {1}）', formatNum(Decimal.max(0, c.heldData).pow(0.25).mul(v)), formatBytes(c.heldData)),
     // Daemon+: 4乗根では深い深度で誤差になるため、平方根にする（2026-12-10。一度は所持データに比例させたが強すぎた）
     plusMain: {
       key: 'heldDataHitGainSqrt',
-      text: (v) => `所持データに応じて、衝突ごとの威力上昇 +（所持データの平方根 × ${trim2(v)}）`,
-      now: (v, c) => `現在 +${formatNum(Decimal.max(0, c.heldData).sqrt().mul(v))}（所持データ ${formatBytes(c.heldData)}）`,
+      text: (v) => tr('所持データに応じて、衝突ごとの威力上昇 +（所持データの平方根 × {0}）', trim2(v)),
+      now: (v, c) => tr('現在 +{0}（所持データ {1}）', formatNum(Decimal.max(0, c.heldData).sqrt().mul(v)), formatBytes(c.heldData)),
     },
     icon: '<circle cx="12" cy="9" r="6"/><path d="M7 4L5 1M17 4l2-3"/><path d="M9 9h.01M15 9h.01"/><path d="M8 18l4 4 4-4M12 15v7"/>',
   },
   {
     id: 'typosquatting', name: 'Typosquatting', role: 'farm', band: [91, 100], key: 'hitDataFlat',
-    values: [250, 750, 2500, 7500, 25000], text: (v) => `ファイアウォールに衝突するたびに、データ +${formatBytes(v)}（獲得データ量の倍率はかからない）`,
+    values: [250, 750, 2500, 7500, 25000], text: (v) => tr('ファイアウォールに衝突するたびに、データ +{0}（獲得データ量の倍率はかからない）', formatBytes(v)),
     icon: '<path d="M4 6h16M4 12h10M4 18h7"/><path d="M15 15l5 5M20 15l-5 5"/>',
   },
 ];
@@ -404,32 +405,32 @@ export const PLUS_BONUS: Partial<Record<AddonId, PlusBonusDef>> = {
   // 説明に出ない効果: ステージ開始時、ボールが最初の層の少し上から勢いよく落ちてくる（fastStart）
   overclock: {
     values: [0.75, 0.75, 0.75, 0.75, 0.75], fixed: true, mods: (v) => ({ clearFxCut: v, fastStart: 1 }),
-    text: (v) => `ステージクリアの演出が ${Math.round(1 / (1 - v))}分の1の長さになる`,
+    text: (v) => tr('ステージクリアの演出が {0}分の1の長さになる', Math.round(1 / (1 - v))),
   },
-  boost: { values: [0.01, 0.015, 0.02, 0.03, 0.04], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
-  rootkit: { values: [0.012, 0.018, 0.024, 0.034, 0.045], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
-  brute: { values: [0.014, 0.02, 0.027, 0.038, 0.05], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
+  boost: { values: [0.01, 0.015, 0.02, 0.03, 0.04], mods: (v) => ({ powerExpAdd: v }), text: (v) => tr('ボール威力の指数 +{0}', trim3(v)) },
+  rootkit: { values: [0.012, 0.018, 0.024, 0.034, 0.045], mods: (v) => ({ powerExpAdd: v }), text: (v) => tr('ボール威力の指数 +{0}', trim3(v)) },
+  brute: { values: [0.014, 0.02, 0.027, 0.038, 0.05], mods: (v) => ({ powerExpAdd: v }), text: (v) => tr('ボール威力の指数 +{0}', trim3(v)) },
   // Payload+ の指数は、クリアしたミッションの数によらない決まった値（ぶれはかかる）
-  payload: { values: [0.03, 0.045, 0.06, 0.08, 0.11], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
+  payload: { values: [0.03, 0.045, 0.06, 0.08, 0.11], mods: (v) => ({ powerExpAdd: v }), text: (v) => tr('ボール威力の指数 +{0}', trim3(v)) },
   // DataMiner+: 装備している間、主効果が上がり続ける（minerGrowth）
   miner: {
     values: [1, 1, 1, 1, 1], fixed: true, mods: () => ({}),
-    text: () => `装備している間、主効果が上がり続ける（${MINER_GROW_SECONDS / 3600}時間で2倍。外すと元に戻る）`,
+    text: () => tr('装備している間、主効果が上がり続ける（{0}時間で2倍。外すと元に戻る）', MINER_GROW_SECONDS / 3600),
   },
-  stealth: { values: [0.015, 0.02, 0.03, 0.04, 0.05], mods: (v) => ({ breakHeal: v }), text: (v) => `層を1枚壊すたびに、逆探知ゲージが ${pct(v)} 回復` },
-  exploit: { values: [0.08, 0.11, 0.15, 0.20, 0.27], mods: (v) => ({ doubleCrit: v }), text: (v) => `ダブルクリティカル率 +${pct(v)}` },
-  overload: { values: [0.02, 0.03, 0.04, 0.055, 0.075], mods: (v) => ({ powerExpAdd: v }), text: (v) => `ボール威力の指数 +${trim3(v)}` },
+  stealth: { values: [0.015, 0.02, 0.03, 0.04, 0.05], mods: (v) => ({ breakHeal: v }), text: (v) => tr('層を1枚壊すたびに、逆探知ゲージが {0} 回復', pct(v)) },
+  exploit: { values: [0.08, 0.11, 0.15, 0.20, 0.27], mods: (v) => ({ doubleCrit: v }), text: (v) => tr('ダブルクリティカル率 +{0}', pct(v)) },
+  overload: { values: [0.02, 0.03, 0.04, 0.055, 0.075], mods: (v) => ({ powerExpAdd: v }), text: (v) => tr('ボール威力の指数 +{0}', trim3(v)) },
   heartbleed: {
     values: [0.15, 0.20, 0.27, 0.36, 0.48], mods: (v) => ({ halfHpDoubleCrit: v }),
-    text: (v) => `耐久値が半分を切った層へのダブルクリティカル率 +${pct(v)}`,
+    text: (v) => tr('耐久値が半分を切った層へのダブルクリティカル率 +{0}', pct(v)),
   },
   persistence: {
     values: [3.0, 4.5, 6.5, 9.0, 13.0], mods: (v) => ({ revivePowerPct: v }),
-    text: (v) => `ゲージが戻ったあと、そのステージの間ボール威力 +${pct(v)}`,
+    text: (v) => tr('ゲージが戻ったあと、そのステージの間ボール威力 +{0}', pct(v)),
   },
   typosquatting: {
     values: [1e-6, 1.5e-6, 2.5e-6, 4e-6, 6e-6], mods: (v) => ({ hitKeyPct: v }),
-    text: (v) => `衝突するたびに、今プレステージしたときにもらえるキーの ${pctFine(v)} を獲得`,
+    text: (v) => tr('衝突するたびに、今プレステージしたときにもらえるキーの {0} を獲得', pctFine(v)),
   },
 };
 
@@ -473,54 +474,54 @@ export interface ExtraDef {
 
 export const EXTRAS: ExtraDef[] = [
   // 短期
-  { id: 's_power', role: 'short', value: 0.4, mods: (v) => ({ powerPct: v }), text: (v) => `ボール威力 +${pct(v)}` },
-  { id: 's_speed', role: 'short', value: 0.18, mods: (v) => ({ speedPct: v }), text: (v) => `ボール速度 +${pct(v)}` },
-  { id: 's_top', role: 'short', value: 1.2, mods: (v) => ({ topLayersPct: v }), text: (v) => `最初の3枚の層へのダメージ +${pct(v)}` },
-  { id: 's_rush', role: 'short', value: 1.8, mods: (v) => ({ lowTracePowerPct: v }), text: (v) => `逆探知ゲージが30%未満の間、ボール威力 +${pct(v)}` },
+  { id: 's_power', role: 'short', value: 0.4, mods: (v) => ({ powerPct: v }), text: (v) => tr('ボール威力 +{0}', pct(v)) },
+  { id: 's_speed', role: 'short', value: 0.18, mods: (v) => ({ speedPct: v }), text: (v) => tr('ボール速度 +{0}', pct(v)) },
+  { id: 's_top', role: 'short', value: 1.2, mods: (v) => ({ topLayersPct: v }), text: (v) => tr('最初の3枚の層へのダメージ +{0}', pct(v)) },
+  { id: 's_rush', role: 'short', value: 1.8, mods: (v) => ({ lowTracePowerPct: v }), text: (v) => tr('逆探知ゲージが30%未満の間、ボール威力 +{0}', pct(v)) },
   {
     id: 's_swarm', role: 'short', value: 0.8, mods: (v) => ({ startBallsPct: v, tracePenaltyPct: 0.2 }),
-    text: (v) => `初期ボール数 +${pct(v)}（代償: 逆探知速度 +20%）`,
+    text: (v) => tr('初期ボール数 +{0}（代償: 逆探知速度 +20%）', pct(v)),
   },
-  { id: 's_depth', role: 'short', value: 0.03, mods: (v) => ({ perDepthPowerPct: v }), text: (v) => `最も深く到達した深度1つごとに、ボール威力 +${pct(v)}`,
-    now: (v, c) => `現在 +${pct(v * c.maxDepth)}（深度${c.maxDepth}）`,
+  { id: 's_depth', role: 'short', value: 0.03, mods: (v) => ({ perDepthPowerPct: v }), text: (v) => tr('最も深く到達した深度1つごとに、ボール威力 +{0}', pct(v)),
+    now: (v, c) => tr('現在 +{0}（深度{1}）', pct(v * c.maxDepth), c.maxDepth),
   },
-  { id: 's_crit', role: 'short', value: 0.08, mods: (v) => ({ critChance: v }), text: (v) => `クリティカル率 +${pct(v)}` },
-  { id: 's_overflow', role: 'short', value: 0.6, mods: (v) => ({ overflowPct: v }), text: (v) => `過剰複製の倍率 +${pct(v)}` },
-  { id: 's_start', role: 'short', value: 2.5, mods: (v) => ({ startPowerPct: v }), text: (v) => `ステージ開始から10秒間、ボール威力 +${pct(v)}` },
+  { id: 's_crit', role: 'short', value: 0.08, mods: (v) => ({ critChance: v }), text: (v) => tr('クリティカル率 +{0}', pct(v)) },
+  { id: 's_overflow', role: 'short', value: 0.6, mods: (v) => ({ overflowPct: v }), text: (v) => tr('過剰複製の倍率 +{0}', pct(v)) },
+  { id: 's_start', role: 'short', value: 2.5, mods: (v) => ({ startPowerPct: v }), text: (v) => tr('ステージ開始から10秒間、ボール威力 +{0}', pct(v)) },
   // 長期
-  { id: 'l_trace', role: 'long', value: 0.1, mods: (v) => ({ traceRedPct: v }), text: (v) => `逆探知速度 -${pct(v)}` },
-  { id: 'l_hit', role: 'long', value: 0.4, mods: (v) => ({ hitGainPct: v }), text: (v) => `衝突ごとの威力上昇 +${pct(v)}` },
-  { id: 'l_boss', role: 'long', value: 0.8, mods: (v) => ({ bossPowerPct: v }), text: (v) => `ボス戦でのボール威力 +${pct(v)}` },
-  { id: 'l_heal', role: 'long', value: 0.03, mods: (v) => ({ breakHeal: v }), text: (v) => `層を1枚壊すたびに、逆探知ゲージが ${pct(v)} 回復` },
-  { id: 'l_last', role: 'long', value: 1.5, mods: (v) => ({ highTracePowerPct: v }), text: (v) => `逆探知ゲージが75%を超えている間、ボール威力 +${pct(v)}` },
+  { id: 'l_trace', role: 'long', value: 0.1, mods: (v) => ({ traceRedPct: v }), text: (v) => tr('逆探知速度 -{0}', pct(v)) },
+  { id: 'l_hit', role: 'long', value: 0.4, mods: (v) => ({ hitGainPct: v }), text: (v) => tr('衝突ごとの威力上昇 +{0}', pct(v)) },
+  { id: 'l_boss', role: 'long', value: 0.8, mods: (v) => ({ bossPowerPct: v }), text: (v) => tr('ボス戦でのボール威力 +{0}', pct(v)) },
+  { id: 'l_heal', role: 'long', value: 0.03, mods: (v) => ({ breakHeal: v }), text: (v) => tr('層を1枚壊すたびに、逆探知ゲージが {0} 回復', pct(v)) },
+  { id: 'l_last', role: 'long', value: 1.5, mods: (v) => ({ highTracePowerPct: v }), text: (v) => tr('逆探知ゲージが75%を超えている間、ボール威力 +{0}', pct(v)) },
   {
     id: 'l_heavy', role: 'long', value: 0.5, mods: (v) => ({ hitGainPct: v, speedPct: -0.2 }),
-    text: (v) => `衝突ごとの威力上昇 +${pct(v)}（代償: ボール速度 -20%）`,
+    text: (v) => tr('衝突ごとの威力上昇 +{0}（代償: ボール速度 -20%）', pct(v)),
   },
   {
     id: 'l_crit', role: 'long', value: 1.5, mods: (v) => ({ critChainHits: v }),
-    text: (v) => `クリティカルのたびに、ボールの威力が「衝突ごとの威力上昇」の ${times(v)} 追加で上がる`,
+    text: (v) => tr('クリティカルのたびに、ボールの威力が「衝突ごとの威力上昇」の {0} 追加で上がる', times(v)),
   },
   {
     id: 'l_cap', role: 'long', value: 0.7, mods: (v) => ({ capHitGainPct: v }),
-    text: (v) => `ボールが上限に達している間、衝突ごとの威力上昇 +${pct(v)}`,
+    text: (v) => tr('ボールが上限に達している間、衝突ごとの威力上昇 +{0}', pct(v)),
   },
-  { id: 'l_bottom', role: 'long', value: 1.5, mods: (v) => ({ bottomLayersPct: v }), text: (v) => `最後の3枚の層へのダメージ +${pct(v)}` },
+  { id: 'l_bottom', role: 'long', value: 1.5, mods: (v) => ({ bottomLayersPct: v }), text: (v) => tr('最後の3枚の層へのダメージ +{0}', pct(v)) },
   // 稼ぎ
-  { id: 'f_data', role: 'farm', value: 1.0, mods: (v) => ({ dataPct: v }), text: (v) => `獲得データ量 +${pct(v)}` },
-  { id: 'f_boss', role: 'farm', value: 3.0, mods: (v) => ({ bossClearPct: v }), text: (v) => `ボスステージのクリアボーナス +${pct(v)}` },
-  { id: 'f_drop', role: 'farm', value: 0.05, mods: (v) => ({ dropPt: v }), text: (v) => `アドオンのドロップ率 +${pct(v).replace('%', 'pt')}` },
-  { id: 'f_hit', role: 'farm', value: 0.002, mods: (v) => ({ hitDataPct: v }), text: (v) => `衝突するたびに、層1枚分のデータの ${pct(v)} を獲得` },
-  { id: 'f_early', role: 'farm', value: 1.5, mods: (v) => ({ earlyDataPct: v }), text: (v) => `逆探知ゲージが50%未満の間に手に入れたデータ +${pct(v)}` },
-  { id: 'f_fail', role: 'farm', value: 1.5, mods: (v) => ({ failDataPct: v }), text: (v) => `失敗したとき、そのステージで手に入れたデータ +${pct(v)}` },
-  { id: 'f_crit', role: 'farm', value: 0.015, mods: (v) => ({ critDataPct: v }), text: (v) => `クリティカルのたびに、層1枚分のデータの ${pct(v)} を獲得` },
+  { id: 'f_data', role: 'farm', value: 1.0, mods: (v) => ({ dataPct: v }), text: (v) => tr('獲得データ量 +{0}', pct(v)) },
+  { id: 'f_boss', role: 'farm', value: 3.0, mods: (v) => ({ bossClearPct: v }), text: (v) => tr('ボスステージのクリアボーナス +{0}', pct(v)) },
+  { id: 'f_drop', role: 'farm', value: 0.05, mods: (v) => ({ dropPt: v }), text: (v) => tr('アドオンのドロップ率 +{0}', pct(v).replace('%', 'pt')) },
+  { id: 'f_hit', role: 'farm', value: 0.002, mods: (v) => ({ hitDataPct: v }), text: (v) => tr('衝突するたびに、層1枚分のデータの {0} を獲得', pct(v)) },
+  { id: 'f_early', role: 'farm', value: 1.5, mods: (v) => ({ earlyDataPct: v }), text: (v) => tr('逆探知ゲージが50%未満の間に手に入れたデータ +{0}', pct(v)) },
+  { id: 'f_fail', role: 'farm', value: 1.5, mods: (v) => ({ failDataPct: v }), text: (v) => tr('失敗したとき、そのステージで手に入れたデータ +{0}', pct(v)) },
+  { id: 'f_crit', role: 'farm', value: 0.015, mods: (v) => ({ critDataPct: v }), text: (v) => tr('クリティカルのたびに、層1枚分のデータの {0} を獲得', pct(v)) },
   {
     id: 'f_cap', role: 'farm', value: 0.5, mods: (v) => ({ capClearPct: v }),
-    text: (v) => `クリアした時点でボールが上限に達していれば、クリアボーナス ×${trim2(1 + v)}`,
+    text: (v) => tr('クリアした時点でボールが上限に達していれば、クリアボーナス ×{0}', trim2(1 + v)),
   },
   {
     id: 'f_shallow', role: 'farm', value: 0.8, mods: (v) => ({ shallowClearPct: v }),
-    text: (v) => `最も深く到達した深度より浅いステージでは、クリアボーナス ×${trim2(1 + v)}`,
+    text: (v) => tr('最も深く到達した深度より浅いステージでは、クリアボーナス ×{0}', trim2(1 + v)),
     now: (_v, c) => shallowNow(c),
   },
 ];
@@ -565,7 +566,7 @@ const bandOf = (depth: number) => Math.floor((depth - 1) / 10) % BANDS;
 
 export function bandText(def: AddonDef): string {
   // ループ先（101〜110 など）は書かない
-  return `深度${def.band[0]}〜${def.band[1]}`;
+  return tr('深度{0}〜{1}', def.band[0], def.band[1]);
 }
 
 /** その深度で落ちる3種類 */
@@ -644,14 +645,14 @@ export function itemMods(item: AddonItem, copy = false): Partial<Mods> {
  */
 export function itemLines(item: AddonItem, ctx?: EffectContext): string[] {
   const line = (d: { text(v: number): string; now?(v: number, c: EffectContext): string }, v: number) =>
-    d.text(v) + (ctx && d.now ? `［${d.now(v, ctx)}］` : '');
+    d.text(v) + (ctx && d.now ? tr('［{0}］', d.now(v, ctx)) : '');
   const bv = plusBonusValue(item);
   const left = blueprintLeft(item);
-  const bp = left === Infinity ? '' : left > 0 ? `［残り ${formatLeft(left)}］` : '［効果が切れています］';
+  const bp = left === Infinity ? '' : left > 0 ? tr('［残り {0}］', formatLeft(left)) : tr('［効果が切れています］');
   const g = minerGrowth(item);
   const grow = item.id === 'miner' && item.plus
-    ? `［現在 ×${trim2(g)}：${def0(item).text(item.main * g)}（続けて ${formatLeft(item.worn ?? 0)} 装備）］` : '';
-  const main = line(mainEffect(item.id, item.plus), item.main) + (bv !== null ? ` ・ ${PLUS_BONUS[item.id]!.text(bv)}` : '') + bp + grow;
+    ? tr('［現在 ×{0}：{1}（続けて {2} 装備）］', trim2(g), def0(item).text(item.main * g), formatLeft(item.worn ?? 0)) : '';
+  const main = line(mainEffect(item.id, item.plus), item.main) + (bv !== null ? tr(' ・ {0}', PLUS_BONUS[item.id]!.text(bv)) : '') + bp + grow;
   return [main, ...item.extras.map((x) => line(EXTRA_BY_ID[x.id], x.v * perks.extraMult))];
 }
 

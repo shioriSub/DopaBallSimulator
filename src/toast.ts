@@ -2,6 +2,8 @@
  * 画面右下の通知。
  * 実績の通知はクリックされるまで消えない。アドオンの入手などは数秒で消える。
  */
+import { tr } from './i18n';
+
 export interface ToastOptions {
   /** 小さな見出し（ACHIEVEMENT など） */
   kind: string;
@@ -47,7 +49,7 @@ export function showToast(o: ToastOptions): void {
       <div class="toast-kind">${o.kind}</div>
       <div class="toast-title">${o.title}</div>
       ${o.body ? `<div class="toast-text">${o.body}</div>` : ''}
-      ${o.sticky ? '<div class="toast-close">クリックで閉じる</div>' : ''}
+      ${o.sticky ? `<div class="toast-close">${tr('クリックで閉じる')}</div>` : ''}
     </div>`;
   const close = () => {
     t.classList.add('out');

@@ -10,6 +10,8 @@ export interface Mods {
   powerExpAdd: number;
   /** ボス戦でのボール威力 +% */
   bossPowerPct: number;
+  /** ボス戦と通常ミッションでのボール威力 +%（Rootkit） */
+  bossMissionPowerPct: number;
   /** 逆探知ゲージが 30% 未満の間のボール威力 +% */
   lowTracePowerPct: number;
   /** 逆探知ゲージが 75% を超えている間のボール威力 +% */
@@ -120,7 +122,7 @@ export interface Mods {
 
 export function emptyMods(): Mods {
   return {
-    powerPct: 0, powerExpAdd: 0, bossPowerPct: 0, lowTracePowerPct: 0, highTracePowerPct: 0, perDepthPowerPct: 0, missionLevelPowerPct: 0,
+    powerPct: 0, powerExpAdd: 0, bossPowerPct: 0, bossMissionPowerPct: 0, lowTracePowerPct: 0, highTracePowerPct: 0, perDepthPowerPct: 0, missionLevelPowerPct: 0,
     topLayersPct: 0, critChance: 0, hitGainPct: 0, hitGainFlat: 0, hitGainCutPct: 0, halfHpCrit: 0, critMultAdd: 0,
     critChainHits: 0, critDataPct: 0, splitAdd: 0, clearFragments: 0, noData: 0, startSharedHits: 0,
     overflowPct: 0, capHitGainPct: 0, capPowerPct: 0, capClearPct: 0, timePowerPct: 0,

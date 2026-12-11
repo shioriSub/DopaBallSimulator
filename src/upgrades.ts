@@ -7,6 +7,7 @@
 import { BASE_DROP_RATE } from './addons';
 import { D, Decimal, ZERO, type DecimalSource } from './big';
 import { formatNum } from './format';
+import { tr } from './i18n';
 import { emptyMods, type Mods } from './mods';
 import { pfx } from './pfx';
 
@@ -79,7 +80,7 @@ const milestone = (level: number, mult = 2) => Math.pow(mult, Math.floor(display
 
 export const UPGRADES: UpgradeDef[] = [
   {
-    id: 'power', name: 'ボール威力', label: '威力',
+    id: 'power', name: tr('ボール威力'), label: tr('威力'),
     // 上がり幅は小さめ、そのぶん安くしてこまめに強化できるようにする
     baseCost: 8, growth: 1.12, milestones: true,
     get milestoneMult() { return formula.powerMilestone; },
@@ -88,20 +89,20 @@ export const UPGRADES: UpgradeDef[] = [
   },
   {
     // インフレに大きく関わるので、高めの価格と急な値上がりにする
-    id: 'split', name: '増殖数', label: '破壊ごとに',
+    id: 'split', name: tr('増殖数'), label: tr('破壊ごとに'),
     baseCost: 100, growth: 2.5,
     value: (l) => 1 + formula.splitStep * l,
-    format: (v) => `+${trimNum(v)} 個`,
+    format: (v) => `+${tr('{0} 個', trimNum(v))}`,
   },
   {
     // インフレへの影響は小さいので、値上がりはゆるやかにする
-    id: 'startBalls', name: '初期ボール数', label: '開始時',
+    id: 'startBalls', name: tr('初期ボール数'), label: tr('開始時'),
     baseCost: 50, growth: 1.7,
     value: (l) => 1 + formula.startStep * l,
-    format: (v) => `${trimNum(v)} 個`,
+    format: (v) => tr('{0} 個', trimNum(v)),
   },
   {
-    id: 'speed', name: 'ボール速度', label: '速度',
+    id: 'speed', name: tr('ボール速度'), label: tr('速度'),
     // 上限の Lv.21 で +100%（ミッションの報酬で上限が上がる）
     baseCost: 40, growth: 1.35,
     get maxLevel() { return 20 + formula.speedMaxBonus; },
@@ -109,21 +110,21 @@ export const UPGRADES: UpgradeDef[] = [
     format: (v) => `+${Math.round((v - 1) * 100)}%`,
   },
   {
-    id: 'dataGain', name: '獲得データ量', label: 'データ',
+    id: 'dataGain', name: tr('獲得データ量'), label: tr('データ'),
     // アドオンなどの「獲得データ量 +X%」と足し合わせやすいように、+X% で表示する
     baseCost: 20, growth: 1.14, milestones: true,
     value: (l) => (1 + 0.1 * l) * milestone(l),
     format: (v) => `+${Math.round((v - 1) * 100)}%`,
   },
   {
-    id: 'trace', name: '逆探知速度', label: 'ゲージ速度',
+    id: 'trace', name: tr('逆探知速度'), label: tr('ゲージ速度'),
     // 1レベルごとにゲージのたまる速さを 2% ずつ下げる。上限の Lv.26 で -50%
     baseCost: 60, growth: 1.3, maxLevel: 25,
     value: (l) => 1 - 0.02 * l,
     format: (v) => `-${Math.round((1 - v) * 100)}%`,
   },
   {
-    id: 'hitGain', name: '衝突ごとの威力上昇', label: '1回ごとに',
+    id: 'hitGain', name: tr('衝突ごとの威力上昇'), label: tr('1回ごとに'),
     // どのボールが当たっても、全てのボールの威力がこの量だけ上がる（Lv.1 は 0）
     baseCost: 60,
     // ミッション TIME BOMB の報酬で値上がりがゆるやかになる
@@ -216,6 +217,8 @@ export interface Stats {
   damageExp: number;
   /** 条件付きの威力 +%（ボス戦、ゲージ30%未満、ゲージ75%超） */
   bossPowerPct: number;
+  /** ボス戦と通常ミッションでの威力 +%（Rootkit） */
+  bossMissionPowerPct: number;
   lowTracePowerPct: number;
   highTracePowerPct: number;
   /** 最初の3枚の層へのダメージ倍率 */
@@ -354,6 +357,7 @@ export function buildStats(
     powerExp: (1 + mods.powerExpAdd) * (checksumOk(levels) ? 1 : pfx.checksumExp),
     damageExp: pfx.damageExp,
     bossPowerPct: mods.bossPowerPct,
+    bossMissionPowerPct: mods.bossMissionPowerPct,
     lowTracePowerPct: mods.lowTracePowerPct,
     highTracePowerPct: mods.highTracePowerPct,
     topLayersMult: 1 + mods.topLayersPct,
