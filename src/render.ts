@@ -1,12 +1,15 @@
 /**
  * ボールのエリアの描画（PixiJS）。
  * 計算は StageSim が行い、ここでは見た目と演出だけを担当する。
+ * 色・テクスチャ・演出の文字はテーマ（themes/）から読む。逆探知の警告と耐久値の数字はテーマで変えない。
  */
 import { bodyFont } from './i18n';
 import { Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js';
 import { BALL_R, FIELD_H, FIELD_W, LAYER_THICK } from './config';
 import { formatNum } from './format';
 import { hpRatio, type StageSim } from './sim';
+import { canvas } from './themes/textures';
+import type { ThemePack, VisualSkin } from './themes/types';
 import { mixColor } from './zone';
 
 export interface FxSettings {
@@ -59,6 +62,15 @@ const SHARD_BUDGET = 90;
 const SHARD_REFILL = 70;
 const FONT = `Orbitron, ${bodyFont()}, sans-serif`;
 
+/** テーマごとのテクスチャ（一度作ったら使い回す） */
+interface ThemeTextures {
+  dot: Texture;
+  ball: Texture;
+  ring: Texture;
+  grid: Texture;
+  shards: Texture[];
+}
+
 export class FieldRenderer {
   readonly root = new Container();
   private readonly world = new Container();
@@ -69,6 +81,23 @@ export class FieldRenderer {
   private layerLabel: Text[] = [];
   private readonly ballBox = new Container();
   private balls: Sprite[] = [];
+  /**
+   * ボールの軌跡（テーマに trail があるときだけ描く）。ボールごとに、外側の光と内側の芯の2本の細長いスプライトを、
+   * 少し前の位置から今の位置へ伸ばす（先へ行くほど薄くなるグラデーションの画像）。
+   * 線を毎フレーム描き直すと 500 個で重いので、スプライトの向きと長さを変えるだけにしている
+   */
+  private readonly trailBox = new Container();
+  private readonly trailTex: Texture;
+  /** 光の粒の軌跡（trail.style が 'sparkle'）の、4方向に光る小さな星 */
+  private readonly sparkleTex: Texture;
+  /** 泡の軌跡（trail.style が 'bubble'）の、縁が光る小さな泡 */
+  private readonly bubbleTex: Texture;
+  /** ボールごとの軌跡のスプライト（線なら外側の光と芯の2本、光の粒なら trail.dots 個） */
+  private trailSprites: Sprite[][] = [];
+  /** 描いたフレームの数（光の粒の軌跡で、粒をその場に残すため） */
+  private frameNo = 0;
+  /** ボールごとの最近の位置 [x0, y0, x1, y1, …]（新しい順） */
+  private trailHist: number[][] = [];
   private readonly fxBox = new Container();
   private particles: Particle[] = [];
   private rings: Ring[] = [];
@@ -79,11 +108,15 @@ export class FieldRenderer {
   private readonly screenBox = new Container();
   private readonly flashG = new Graphics();
   private readonly danger: Sprite;
+  private readonly bg = new Graphics();
 
-  private readonly dotTex: Texture;
-  private readonly ballTex: Texture;
-  private readonly ringTex: Texture;
-  private readonly shardTex: Texture[];
+  private skin: VisualSkin;
+  private themeId = '';
+  private readonly texCache = new Map<string, ThemeTextures>();
+  private dotTex!: Texture;
+  private ballTex!: Texture;
+  private ringTex!: Texture;
+  private shardTex!: Texture[];
 
   private camY = 0;
   private shake = 0;
@@ -93,27 +126,74 @@ export class FieldRenderer {
   private targetAccent = 0x3fe0ff;
   private time = 0;
 
-  constructor(private readonly settings: () => FxSettings) {
-    this.dotTex = Texture.from(makeGlow(16, 0.35));
-    this.ballTex = Texture.from(makeGlow(24, 0.22));
-    this.ringTex = Texture.from(makeRing(128));
-    this.shardTex = [0, 1, 2, 3].map((k) => Texture.from(makeShard(k)));
-    this.grid = new TilingSprite({ texture: Texture.from(makeGrid()), width: FIELD_W, height: FIELD_H });
-    this.grid.alpha = 0.9;
+  constructor(private readonly settings: () => FxSettings, theme: ThemePack) {
+    this.skin = theme.visual;
+    this.grid = new TilingSprite({ texture: Texture.WHITE, width: FIELD_W, height: FIELD_H });
     this.danger = new Sprite(Texture.from(makeVignette()));
     this.danger.width = FIELD_W;
     this.danger.height = FIELD_H;
     this.danger.alpha = 0;
+    this.trailTex = Texture.from(makeTrail());
+    this.sparkleTex = Texture.from(makeSparkle());
+    this.bubbleTex = Texture.from(makeBubble());
+    this.setTheme(theme);
 
-    const bg = new Graphics().rect(0, 0, FIELD_W, FIELD_H).fill({ color: 0x020611 });
     const content = new Container();
-    content.addChild(bg, this.grid, this.world, this.screenBox);
-    this.world.addChild(this.layerBox, this.fxBox, this.ballBox);
+    content.addChild(this.bg, this.grid, this.world, this.screenBox);
+    this.world.addChild(this.layerBox, this.fxBox, this.trailBox, this.ballBox);
     this.screenBox.addChild(this.danger, this.flashG);
     // はみ出した演出（揺れなど）を切り取る
     const maskG = new Graphics().rect(0, 0, FIELD_W, FIELD_H).fill({ color: 0xffffff });
     content.mask = maskG;
     this.root.addChild(content, maskG);
+  }
+
+  /** テーマを切り替える（すぐに見た目が変わる。計算には影響しない） */
+  setTheme(theme: ThemePack): void {
+    if (theme.id === this.themeId) return;
+    this.themeId = theme.id;
+    const v = theme.visual;
+    this.skin = v;
+    let tex = this.texCache.get(theme.id);
+    if (!tex) {
+      tex = {
+        dot: Texture.from(v.particle()),
+        ball: Texture.from(v.ball()),
+        ring: Texture.from(v.ring()),
+        grid: Texture.from(v.grid()),
+        shards: v.shards().map((c) => Texture.from(c)),
+      };
+      this.texCache.set(theme.id, tex);
+    }
+    this.dotTex = tex.dot;
+    this.ballTex = tex.ball;
+    this.ringTex = tex.ring;
+    this.shardTex = tex.shards;
+    this.grid.texture = tex.grid;
+    this.grid.alpha = v.gridAlpha;
+    this.bg.clear().rect(0, 0, FIELD_W, FIELD_H).fill({ color: v.bg });
+    // もう出ているものも、新しいテクスチャに替える（破片は形が違うので消す）
+    for (const s of this.balls) {
+      s.texture = tex.ball;
+      s.blendMode = v.ballBlend;
+      s.rotation = 0;
+      s.scale.set(1);
+    }
+    // 飛んでいる粒は前のテーマの色なので消す
+    for (const p of this.particles) {
+      p.s.texture = tex.dot;
+      p.s.blendMode = v.particleBlend;
+      p.life = 0;
+      p.s.visible = false;
+    }
+    for (const r of this.rings) r.s.texture = tex.ring;
+    for (const p of this.shards) {
+      p.life = 0;
+      p.s.visible = false;
+    }
+    this.trailHist = [];
+    for (const list of this.trailSprites) for (const s of list) s.destroy();
+    this.trailSprites = [];
   }
 
   setAccent(color: number, immediate = false): void {
@@ -147,6 +227,7 @@ export class FieldRenderer {
       this.hitGlow.push(0);
     });
     this.camY = 0;
+    this.trailHist = [];
   }
 
   /** 毎フレームの描画 */
@@ -168,6 +249,7 @@ export class FieldRenderer {
     this.shake *= Math.pow(0.002, dt);
 
     this.drawLayers(sim, accent, dt);
+    this.drawTrails(sim);
     this.drawBalls(sim, accent);
     this.updateFx(dt);
 
@@ -199,7 +281,7 @@ export class FieldRenderer {
       const y = layer.y;
       const a = active ? 1 : 0.45;
 
-      g.rect(0, y, FIELD_W, LAYER_THICK).fill({ color: 0x0b1a3a, alpha: 0.9 * a });
+      g.rect(0, y, FIELD_W, LAYER_THICK).fill({ color: this.skin.layerBase, alpha: 0.9 * a });
       // 残り耐久値（中央から左右に縮む）
       const w = FIELD_W * ratio;
       g.rect((FIELD_W - w) / 2, y, w, LAYER_THICK).fill({ color: accent, alpha: (active ? 0.32 + hit * 0.45 : 0.14) });
@@ -207,10 +289,10 @@ export class FieldRenderer {
       for (let x = -LAYER_THICK; x < FIELD_W; x += 18) {
         g.moveTo(x, y + LAYER_THICK - 3).lineTo(x + LAYER_THICK - 6, y + 3);
       }
-      g.stroke({ width: 1, color: 0xd6ecff, alpha: 0.08 * a });
+      g.stroke({ width: 1, color: this.skin.layerStripe, alpha: 0.08 * a });
       g.moveTo(0, y + 0.5).lineTo(FIELD_W, y + 0.5);
       g.moveTo(0, y + LAYER_THICK - 0.5).lineTo(FIELD_W, y + LAYER_THICK - 0.5);
-      g.stroke({ width: active ? 2 : 1, color: hit > 0.4 ? 0xffffff : accent, alpha: a });
+      g.stroke({ width: active ? 2 : 1, color: hit > 0.4 ? this.skin.fx.light : accent, alpha: a });
       if (active) {
         // 上面の光
         g.rect(0, y - 6, FIELD_W, 6).fill({ color: accent, alpha: 0.08 + hit * 0.25 });
@@ -229,12 +311,13 @@ export class FieldRenderer {
     while (this.balls.length < n) {
       const s = new Sprite(this.ballTex);
       s.anchor.set(0.5);
-      s.blendMode = 'add';
+      s.blendMode = this.skin.ballBlend;
       this.ballBox.addChild(s);
       this.balls.push(s);
     }
-    const tint = mixColor(accent, 0xffffff, 0.55);
+    const tint = this.skin.ballTint(accent);
     const size = (BALL_R * 2 * 24) / 10;
+    const animate = this.skin.animateBall;
     for (let i = 0; i < this.balls.length; i++) {
       const s = this.balls[i];
       if (i >= n) { s.visible = false; continue; }
@@ -243,14 +326,116 @@ export class FieldRenderer {
       s.position.set(b.x, b.y);
       s.width = s.height = size;
       s.tint = tint;
+      if (animate) animate(s, i, this.time);
     }
+  }
+
+  /**
+   * ボールの軌跡。ワープしたボール（新しいステージや番号の入れ替わり）は、その手前までしか描かない。
+   * - 線（style 'line'）: 外側の光（glow 色）は trail.length フレーム前から、内側の芯（core 色）はその半分から、今の位置まで伸ばす
+   * - 光の粒（style 'sparkle'）: 通った場所に小さな星を置いていき、その場でまたたきながら薄く小さくなって消える。
+   *   粒は trail.length フレームの間に trail.dots 個。色は core と glow を交互に
+   * - 泡（style 'bubble'）: 通った場所に小さな泡を置いていき、泡は左右に揺れながらゆっくり浮かび、少しふくらんで消える
+   */
+  private drawTrails(sim: StageSim): void {
+    const tr = this.skin.trail;
+    const n = tr ? sim.balls.length : 0;
+    this.frameNo++;
+    if (this.trailHist.length > n) this.trailHist.length = n;
+    const bubble = tr?.style === 'bubble';
+    const sparkle = tr?.style === 'sparkle' || bubble;
+    const per = !tr ? 0 : sparkle ? Math.max(1, tr.dots ?? 3) : 2;
+    while (this.trailSprites.length < n) {
+      const list: Sprite[] = [];
+      for (let k = 0; k < per; k++) {
+        const s = new Sprite(bubble ? this.bubbleTex : sparkle ? this.sparkleTex : this.trailTex);
+        if (sparkle) s.anchor.set(0.5);
+        else s.anchor.set(1, 0.5);
+        s.blendMode = bubble ? 'normal' : 'add';
+        this.trailBox.addChild(s);
+        list.push(s);
+      }
+      this.trailSprites.push(list);
+    }
+    for (let i = n; i < this.trailSprites.length; i++) for (const s of this.trailSprites[i]) s.visible = false;
+    if (!tr) return;
+    const keep = (tr.length + 1) * 2;
+    const half = Math.max(1, Math.ceil(tr.length / 2));
+    // 光の粒: step フレームごとに1つ置く。いちばん新しい粒は (frameNo % step) フレーム前の位置
+    const step = Math.max(1, Math.round(tr.length / per));
+    for (let i = 0; i < n; i++) {
+      const b = sim.balls[i];
+      const h = (this.trailHist[i] ??= []);
+      // 前の位置から大きく離れていたらワープなので、軌跡をやり直す
+      if (h.length >= 2) {
+        const dx = b.x - h[0];
+        const dy = b.y - h[1];
+        if (dx * dx + dy * dy > 60 * 60) h.length = 0;
+      }
+      h.unshift(b.x, b.y);
+      if (h.length > keep) h.length = keep;
+      const list = this.trailSprites[i];
+      if (!sparkle) {
+        this.placeTrail(list[0], h, tr.length, tr.width * 3, tr.glow, tr.alpha * 0.35);
+        this.placeTrail(list[1], h, half, tr.width, tr.core, tr.alpha);
+        continue;
+      }
+      const offset = (this.frameNo + i) % step;
+      for (let k = 0; k < per; k++) {
+        const s = list[k];
+        const age = offset + k * step + 1;
+        // ボールの光に隠れるほど新しい粒（3フレーム未満）と、記録より古い粒は出さない
+        if (age < 3 || age * 2 + 1 >= h.length) { s.visible = false; continue; }
+        const life = 1 - age / (tr.length + 1);
+        const born = this.frameNo - age;
+        // 光の粒は粒ごとに違う速さでまたたく。泡はまたたかない
+        const tw = bubble ? 1 : 0.6 + 0.4 * Math.sin(this.time * 14 + i * 1.7 + born * 0.9);
+        s.visible = true;
+        // 粒ごとに少しだけ横へ散らす（置いたフレームで決まるので、その場から動かない）
+        let jx = Math.sin(born * 12.9898 + i * 78.233) * 3;
+        let jy = Math.cos(born * 4.1414 + i * 17.17) * 3;
+        // 泡は左右に揺れながら浮かぶ
+        if (bubble) {
+          jx += Math.sin(this.time * 7 + born * 1.3 + i) * 1.5;
+          jy -= age * 0.45;
+        }
+        s.position.set(h[age * 2] + jx, h[age * 2 + 1] + jy);
+        // 光の粒は小さくなって消え、泡は少しふくらんで消える（大きさも粒ごとに少し変える）
+        const vary = 0.75 + 0.5 * (0.5 + 0.5 * Math.sin(born * 7.31 + i * 3.7));
+        const size = tr.width * vary * (bubble ? 0.6 + 0.4 * (1 - life) : 0.5 + 0.5 * life);
+        s.width = s.height = size;
+        s.rotation = 0;
+        s.tint = born % 2 === 0 ? tr.core : tr.glow;
+        s.alpha = tr.alpha * life * tw;
+      }
+    }
+  }
+
+  /** 軌跡のスプライトを、points フレーム前の位置から今の位置へ伸ばす */
+  private placeTrail(s: Sprite, h: number[], points: number, width: number, color: number, alpha: number): void {
+    const k = Math.min(points, h.length / 2 - 1) * 2;
+    if (k < 2) { s.visible = false; return; }
+    const dx = h[0] - h[k];
+    const dy = h[1] - h[k + 1];
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 1) { s.visible = false; return; }
+    s.visible = true;
+    s.position.set(h[0], h[1]);
+    s.rotation = Math.atan2(dy, dx);
+    s.width = len;
+    s.height = width;
+    s.tint = color;
+    s.alpha = alpha;
   }
 
   /** ボールが層に当たったときの火花 */
   onHits(xs: number[], y: number): void {
-    const n = Math.min(xs.length, 10);
+    const f = this.skin.fx;
+    const n = Math.min(xs.length, Math.round(10 * f.hitCount));
     for (let i = 0; i < n; i++) {
-      this.spawn(xs[i], y, (Math.random() - 0.5) * 140, -40 - Math.random() * 120, 3.5, 300, this.accent);
+      // 二色のテーマ（サイバーパンクのシアンとマゼンタなど）は、light の色も混ぜる
+      const color = f.hitLightRatio > 0 && Math.random() < f.hitLightRatio ? f.light : this.accent;
+      this.spawn(xs[i], y, (Math.random() - 0.5) * 140, -40 - Math.random() * 120, 3.5, 300, color);
     }
   }
 
@@ -260,42 +445,45 @@ export class FieldRenderer {
 
   /** 層を壊したとき */
   onBreak(y: number, data: string, big: boolean): void {
-    for (let x = 6; x < FIELD_W; x += 9) {
+    const f = this.skin.fx;
+    for (let x = 6; x < FIELD_W; x += 9 / f.burst) {
       const white = Math.random() < 0.4;
       this.spawn(x, y + LAYER_THICK / 2, (Math.random() - 0.5) * 200, -80 - Math.random() * 260,
-        white ? 4 : 5, 420, white ? 0xffffff : this.accent, 1.2 + Math.random() * 0.8);
+        white ? 4 : 5, 420, white ? f.light : this.accent, 1.2 + Math.random() * 0.8);
     }
     this.breakGlass(y, big);
-    this.ring(FIELD_W / 2, y + LAYER_THICK / 2, big ? 2.6 : 1.6);
-    this.shake = Math.max(this.shake, big ? 12 : 6);
-    this.flash = Math.max(this.flash, big ? 1 : 0.55);
-    this.popup('BREACH!', FIELD_W / 2, y - 18, 18, 0.9, false);
+    if (f.ring > 0) this.ring(FIELD_W / 2, y + LAYER_THICK / 2, (big ? 2.6 : 1.6) * f.ring);
+    this.shake = Math.max(this.shake, (big ? 12 : 6) * f.shake);
+    this.flash = Math.max(this.flash, (big ? 1 : 0.55) * f.flash);
+    this.popup(this.skin.labels.breach, FIELD_W / 2, y - 18, 18, 0.9, false);
     this.popup(`+${data}`, FIELD_W / 2, y + 44, 12, 0.9, false, 0x9fffd8);
   }
 
   /** DOPA RUSH が始まったとき */
   onRushStart(): void {
-    this.flash = 1;
-    this.shake = Math.max(this.shake, 10);
-    this.popup('DOPA RUSH!', FIELD_W / 2, FIELD_H * 0.36, 30, 1.6, true, 0xffd23f);
-    this.popup('BACKDOOR OPEN', FIELD_W / 2, FIELD_H * 0.36 + 36, 13, 1.6, true, 0xfff2b3);
+    const f = this.skin.fx;
+    this.flash = f.flash;
+    this.shake = Math.max(this.shake, 10 * f.shake);
+    this.popup(this.skin.labels.rush, FIELD_W / 2, FIELD_H * 0.36, 30, 1.6, true, 0xffd23f);
+    this.popup(this.skin.labels.rushSub, FIELD_W / 2, FIELD_H * 0.36 + 36, 13, 1.6, true, 0xfff2b3);
   }
 
   onClear(bonus: string): void {
-    this.flash = 1;
-    this.shake = 14;
-    this.popup('STAGE CLEAR', FIELD_W / 2, FIELD_H * 0.4, 30, 1.8, true);
+    const f = this.skin.fx;
+    this.flash = f.flash;
+    this.shake = 14 * f.shake;
+    this.popup(this.skin.labels.clear, FIELD_W / 2, FIELD_H * 0.4, 30, 1.8, true);
     this.popup(`BONUS +${bonus}`, FIELD_W / 2, FIELD_H * 0.4 + 40, 15, 1.8, true, 0x9fffd8);
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < Math.round(80 * f.burst); i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = 120 + Math.random() * 380;
       this.spawn(FIELD_W / 2, this.camY + FIELD_H * 0.4, Math.cos(a) * sp, Math.sin(a) * sp, 5, 120,
-        Math.random() < 0.5 ? 0xffffff : this.accent, 1.5);
+        Math.random() < 0.5 ? f.light : this.accent, 1.5);
     }
   }
 
   onFail(reason: string): void {
-    this.shake = 10;
+    this.shake = 10 * this.skin.fx.shake;
     this.popup('CONNECTION LOST', FIELD_W / 2, FIELD_H * 0.42, 24, 2, true, 0xff4d6d);
     this.popup(reason, FIELD_W / 2, FIELD_H * 0.42 + 34, 12, 2, true, 0xffb3c1);
   }
@@ -305,7 +493,7 @@ export class FieldRenderer {
     if (this.particles.length < MAX_PARTICLES) {
       const s = new Sprite(this.dotTex);
       s.anchor.set(0.5);
-      s.blendMode = 'add';
+      s.blendMode = this.skin.particleBlend;
       this.fxBox.addChild(s);
       p = { s, vx, vy, life: 0, decay: 1, g };
       this.particles.push(p);
@@ -314,12 +502,15 @@ export class FieldRenderer {
       p = this.particles.reduce((m, q) => (q.life < m.life ? q : m));
     }
     p.s.visible = true;
+    const f = this.skin.fx;
     p.s.position.set(x, y);
-    p.s.width = p.s.height = size * 2;
+    p.s.width = size * 2 * f.particleSize * f.particleAspect;
+    p.s.height = size * 2 * f.particleSize;
+    p.s.rotation = f.particleAlign ? Math.atan2(vy, vx) : f.particleSize === 1 ? 0 : Math.random() * Math.PI * 2;
     p.s.tint = color;
-    p.vx = vx;
-    p.vy = vy;
-    p.g = g;
+    p.vx = vx * f.speed;
+    p.vy = vy * f.speed;
+    p.g = g * f.gravity;
     p.life = 1;
     p.decay = 1 / life;
   }
@@ -330,9 +521,9 @@ export class FieldRenderer {
    */
   private breakGlass(y: number, big: boolean): void {
     if (!this.settings().shards) return;
-    const n = Math.min(Math.floor(this.shardBudget), big ? SHARDS_PER_BREAK * 2 : SHARDS_PER_BREAK);
+    const n = Math.min(Math.floor(this.shardBudget), Math.round((big ? SHARDS_PER_BREAK * 2 : SHARDS_PER_BREAK) * this.skin.fx.shardCount));
     this.shardBudget -= n;
-    const color = mixColor(this.accent, 0xffffff, 0.55);
+    const color = this.skin.shardTint(this.accent);
     for (let i = 0; i < n; i++) {
       let p: Shard | undefined;
       if (this.shards.length < MAX_SHARDS) {
@@ -352,7 +543,7 @@ export class FieldRenderer {
       p.s.width = size;
       p.s.height = size * (0.6 + Math.random() * 0.8);
       p.s.rotation = Math.random() * Math.PI * 2;
-      p.s.tint = Math.random() < 0.35 ? 0xffffff : color;
+      p.s.tint = Math.random() < 0.35 ? this.skin.fx.light : color;
       // 中央から外へ、上へはじけてから落ちる
       p.vx = (x - FIELD_W / 2) * (0.6 + Math.random()) + (Math.random() - 0.5) * 160;
       p.vy = -60 - Math.random() * (big ? 320 : 220);
@@ -387,7 +578,7 @@ export class FieldRenderer {
         text,
         style: {
           fontFamily: FONT, fontSize: size, fontWeight: '900', fill: 0xffffff,
-          dropShadow: { color: 0x3fe0ff, blur: 10, distance: 0, alpha: 0.9, angle: 0 },
+          dropShadow: { color: this.skin.popupGlow, blur: 10, distance: 0, alpha: 0.9, angle: 0 },
         },
       });
       t.anchor.set(0.5);
@@ -395,6 +586,9 @@ export class FieldRenderer {
       this.popups.push(p);
     }
     p.t.text = text;
+    // テーマを切り替えたあとに使い回すとき、光の色を合わせる
+    const shadow = p.t.style.dropShadow;
+    if (shadow && shadow.color !== this.skin.popupGlow) p.t.style.dropShadow = { ...shadow, color: this.skin.popupGlow };
     p.t.style.fontSize = size;
     p.t.style.fill = color;
     p.t.position.set(x, screen ? y : y);
@@ -407,6 +601,7 @@ export class FieldRenderer {
 
   private updateFx(dt: number): void {
     this.shardBudget = Math.min(SHARD_BUDGET, this.shardBudget + SHARD_REFILL * dt);
+    const glint = 0.45 * this.skin.fx.shardGlint;
     for (const p of this.shards) {
       if (p.life <= 0) continue;
       p.vy += 900 * dt;
@@ -416,15 +611,18 @@ export class FieldRenderer {
       p.s.rotation += p.vr * dt;
       p.life -= p.decay * dt;
       // ガラスのきらめき（回転に合わせて明るさが揺れる）
-      p.s.alpha = Math.max(0, Math.min(1, p.life * 1.6)) * (0.55 + 0.45 * Math.abs(Math.sin(p.s.rotation * 2)));
+      p.s.alpha = Math.max(0, Math.min(1, p.life * 1.6)) * (1 - glint * (1 - Math.abs(Math.sin(p.s.rotation * 2))));
       if (p.life <= 0) p.s.visible = false;
     }
+    const align = this.skin.fx.particleAlign;
     for (const p of this.particles) {
       if (p.life <= 0) continue;
       p.vy += p.g * dt;
       p.vx *= Math.pow(0.2, dt);
       p.s.x += p.vx * dt;
       p.s.y += p.vy * dt;
+      // 火花の向きを、飛んでいく向きに合わせる
+      if (align) p.s.rotation = Math.atan2(p.vy, p.vx);
       p.life -= p.decay * dt;
       p.s.alpha = Math.max(0, p.life);
       if (p.life <= 0) p.s.visible = false;
@@ -449,83 +647,78 @@ export class FieldRenderer {
   }
 }
 
-/* ---------- テクスチャ（画像ファイルを使わずにその場で作る） ---------- */
+/* ---------- テクスチャ（テーマで変えないもの） ---------- */
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+/** 光の粒の軌跡の星（4方向に細く光り、中心がやわらかく光る） */
+function makeSparkle(): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return [c, c.getContext('2d')!];
-}
-
-/** 中心が白く、外側がぼんやり光る丸 */
-function makeGlow(size: number, core: number): HTMLCanvasElement {
-  const [c, ctx] = canvas(size * 2, size * 2);
-  const g = ctx.createRadialGradient(size, size, 0, size, size, size);
+  const S = 32;
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(core, 'rgba(255,255,255,0.95)');
-  g.addColorStop(core + 0.08, 'rgba(255,255,255,0.35)');
+  g.addColorStop(0.2, 'rgba(255,255,255,0.5)');
   g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size * 2, size * 2);
-  return c;
-}
-
-function makeRing(size: number): HTMLCanvasElement {
-  const [c, ctx] = canvas(size, size);
-  const r = size / 2;
-  const g = ctx.createRadialGradient(r, r, r * 0.6, r, r, r);
-  g.addColorStop(0, 'rgba(255,255,255,0)');
-  g.addColorStop(0.75, 'rgba(255,255,255,0.9)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  return c;
-}
-
-/** 背景の方眼（白で描き、差し色で色を付ける） */
-function makeGrid(): HTMLCanvasElement {
-  const [c, ctx] = canvas(48, 48);
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(0.5, 0);
-  ctx.lineTo(0.5, 48);
-  ctx.moveTo(24.5, 0);
-  ctx.lineTo(24.5, 48);
-  ctx.moveTo(0, 0.5);
-  ctx.lineTo(48, 0.5);
-  ctx.moveTo(0, 24.5);
-  ctx.lineTo(48, 24.5);
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  ctx.fillRect(0, 0, 2, 2);
-  return c;
-}
-
-/** ガラスの破片（白い不規則な三角形。縁を明るくする）。k で形を変える */
-function makeShard(k: number): HTMLCanvasElement {
-  const [c, ctx] = canvas(32, 32);
-  const shapes = [
-    [[3, 28], [16, 2], [29, 24]],
-    [[2, 10], [30, 4], [14, 30]],
-    [[6, 2], [28, 14], [4, 26], [12, 16]],
-    [[2, 30], [10, 4], [30, 18]],
-  ];
-  const pts = shapes[k % shapes.length];
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (const [x, y] of pts.slice(1)) ctx.lineTo(x, y);
+  // 4方向のとがった光（細いひし形を2つ重ねる）
+  ctx.moveTo(S / 2, 0);
+  ctx.lineTo(S / 2 + 2.5, S / 2);
+  ctx.lineTo(S / 2, S);
+  ctx.lineTo(S / 2 - 2.5, S / 2);
   ctx.closePath();
-  const g = ctx.createLinearGradient(0, 0, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,0.85)');
-  g.addColorStop(0.5, 'rgba(255,255,255,0.35)');
-  g.addColorStop(1, 'rgba(255,255,255,0.7)');
-  ctx.fillStyle = g;
+  ctx.moveTo(0, S / 2);
+  ctx.lineTo(S / 2, S / 2 - 2.5);
+  ctx.lineTo(S, S / 2);
+  ctx.lineTo(S / 2, S / 2 + 2.5);
+  ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,1)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  const core = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.18);
+  core.addColorStop(0, 'rgba(255,255,255,1)');
+  core.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, S, S);
+  return c;
+}
+
+/** 泡の軌跡の泡（中は透けて、縁が明るく、左上に小さな光） */
+function makeBubble(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  const S = 32;
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d')!;
+  const r = S / 2 - 1.5;
+  const g = ctx.createRadialGradient(S / 2, S / 2, r * 0.55, S / 2, S / 2, r);
+  g.addColorStop(0, 'rgba(255,255,255,0.08)');
+  g.addColorStop(0.8, 'rgba(255,255,255,0.35)');
+  g.addColorStop(1, 'rgba(255,255,255,0.9)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.ellipse(S * 0.36, S * 0.34, 3.2, 2.2, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  return c;
+}
+
+/** 軌跡の線（左の尾から右の頭へ濃くなる。上下の端はやわらかく） */
+function makeTrail(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 8;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 64, 0);
+  g.addColorStop(0, 'rgba(255,255,255,0)');
+  g.addColorStop(1, 'rgba(255,255,255,1)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 2, 64, 4);
+  ctx.globalAlpha = 0.4;
+  ctx.fillRect(0, 1, 64, 1);
+  ctx.fillRect(0, 6, 64, 1);
   return c;
 }
 

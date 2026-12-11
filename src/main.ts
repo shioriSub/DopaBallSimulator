@@ -30,19 +30,22 @@ import {
 } from './config';
 import { formatBytes } from './format';
 import { FieldRenderer } from './render';
+import { DEFAULT_THEME, getTheme, isThemeAvailable, isThemeId } from './themes';
 import { applyRush, RushClock, rushUnlocked } from './rush';
 import { RushView } from './ui-rush';
 import { clearSave, exportSave, importSave, loadProblem, loadSave, newSave, writeSave } from './save';
 import { hpRatio, StageSim } from './sim';
 import { costAt, isLocked, isMaxed, quote, UPGRADE_BY_ID, UPGRADES } from './upgrades';
 import { Ui } from './ui';
-import { cssColor, zoneColor } from './zone';
+import { cssColor } from './zone';
 import { applyStaticText, saveLang, tr } from './i18n';
 
 // index.html の決まった文字・タイトル・フォントを、選んだ言語にする
 applyStaticText();
 
 const save = loadSave();
+// 知らないテーマ（消したテーマや書き換えられたセーブ）と、選べないテーマ（封印中など）はスタンダードに戻す
+if (!isThemeId(save.settings.theme) || !isThemeAvailable(save.settings.theme)) save.settings.theme = DEFAULT_THEME;
 // 途中でページを閉じたミッションは取りやめにする
 save.missions.active = null;
 // 自動合成は解放したときオフにしておく（まだ解放していないセーブは、前の既定値のオンを戻す）
@@ -53,7 +56,7 @@ if (hasAch(save, ACH.backgroundTask) && save.sing.lastSeen > 0) {
   const away = Math.max(0, (Date.now() - save.sing.lastSeen) / 1000);
   if (away > 1) tickUpdates(save, away);
 }
-const sfx = new Sfx();
+const sfx = new Sfx(getTheme(save.settings.theme));
 sfx.setVolume(save.settings.volume);
 // オプション「実績以外の通知」がオフなら、実績の通知だけ出す
 setToastFilter((kind) => save.settings.otherToasts || ACHIEVEMENT_KINDS.has(kind));
@@ -78,7 +81,7 @@ const fieldEl = document.getElementById('field')!;
 const fieldBox = document.getElementById('fieldBox')!;
 fieldEl.appendChild(app.canvas);
 
-const renderer = new FieldRenderer(() => save.settings);
+const renderer = new FieldRenderer(() => save.settings, getTheme(save.settings.theme));
 app.stage.addChild(renderer.root);
 
 /** ボールのエリアを 9:16 のまま、入る大きさに合わせる（計算には影響しない） */
@@ -95,6 +98,16 @@ function fitField(): void {
 new ResizeObserver(fitField).observe(fieldBox);
 window.addEventListener('resize', fitField);
 fitField();
+
+/** 今のテーマを描画・音・画面の差し色に反映する（見た目と効果音だけ。計算には影響しない） */
+function applyTheme(immediate: boolean): void {
+  const theme = getTheme(save.settings.theme);
+  renderer.setTheme(theme);
+  sfx.setTheme(theme);
+  const accent = theme.visual.accent(save.depth);
+  renderer.setAccent(accent, immediate);
+  document.documentElement.style.setProperty('--accent', cssColor(accent));
+}
 
 let sim: StageSim;
 let started = false;
@@ -167,7 +180,7 @@ function startStage(): void {
   const extra = { gimmick: pfx.stageGimmick, hpDepthAdd: pfx.hpDepthAdd, smHpDepth: pfx.smHpDepth, quarantine: pfx.quarantine, ballVanish: pfx.ballVanish, tracePerHit: pfx.tracePerHit };
   sim = new StageSim(save.depth, stageStats(), ballCap, Date.now(), m ? missionStage(m.id, m.diff) : null, extra);
   renderer.reset(sim);
-  const accent = zoneColor(save.depth);
+  const accent = getTheme(save.settings.theme).visual.accent(save.depth);
   renderer.setAccent(accent);
   document.documentElement.style.setProperty('--accent', cssColor(accent));
   endTimer = 0;
@@ -310,6 +323,13 @@ const ui = new Ui(save, {
     ui.refreshAll();
     writeSave(save);
   },
+  changeTheme(id) {
+    if (!isThemeId(id) || !isThemeAvailable(id) || id === save.settings.theme) return;
+    save.settings.theme = id;
+    applyTheme(true);
+    sfx.preview();
+    writeSave(save);
+  },
   changeLanguage(lang) {
     // アドオンの説明などは読み込んだときに作るので、保存してから読み込み直す
     writeSave(save);
@@ -331,13 +351,14 @@ const ui = new Ui(save, {
     Object.assign(save, newSave());
     syncPrestige(save);
     sfx.setVolume(save.settings.volume);
+    applyTheme(true);
     startStage();
     ui.refresh();
   },
 });
 
 startStage();
-renderer.setAccent(zoneColor(save.depth), true);
+renderer.setAccent(getTheme(save.settings.theme).visual.accent(save.depth), true);
 
 document.getElementById('startBtn')!.addEventListener('click', async () => {
   document.getElementById('start')!.hidden = true;

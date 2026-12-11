@@ -7,6 +7,8 @@ import { BASE_TRACE_SECONDS } from './config';
 import { Decimal } from './big';
 import { formatBytes, formatNum } from './format';
 import { getLang, LANGS, tr, type Lang } from './i18n';
+import { cssColor } from './zone';
+import { isThemeAvailable, THEMES, type ThemeId } from './themes';
 import { currentStats, modsOf } from './inventory';
 import { pfx } from './pfx';
 import { COMPRESS_MAX_LEVEL, PMISSION_BY_ID, pmCleared, prestigeMults } from './prestige';
@@ -38,6 +40,8 @@ export interface UiHandlers extends MissionHandlers, PrestigeHandlers, Singulari
   importSave(text: string): string | null;
   /** 言語を切り替える（保存してページを読み込み直す） */
   changeLanguage(lang: Lang): void;
+  /** テーマを切り替える（すぐに反映し、試し聞きを鳴らす） */
+  changeTheme(id: ThemeId): void;
 }
 
 type TabId = 'upgrade' | 'addon' | 'codex' | 'mission' | 'prestige' | 'singularity' | 'achievement' | 'stats' | 'option';
@@ -546,6 +550,19 @@ export class Ui {
       if (next !== cur) this.h.changeLanguage(next);
     }));
     this.panel.appendChild(langRow);
+    // テーマパック（見た目と効果音だけが変わる）
+    const themeRow = document.createElement('div');
+    themeRow.className = 'option theme-row';
+    const curTheme = THEMES.find((t) => t.id === s.theme) ?? THEMES[0];
+    const themes = THEMES.filter((t) => isThemeAvailable(t.id));
+    themeRow.innerHTML = `<div>${tr('テーマ')}<small>${tr('ボールの見た目・演出・効果音を切り替えます（強さや進み方は変わりません）')}</small>
+      <small class="theme-desc">${curTheme.desc()}</small></div>
+      <div class="clv theme-btns" style="--cols:${Math.ceil(themes.length / 2)}">${themes.map((t) => `<button class="mini-btn${t.id === curTheme.id ? ' on' : ''}" data-theme="${t.id}"><i style="background:${cssColor(t.swatch)}"></i>${t.name()}</button>`).join('')}</div>`;
+    themeRow.querySelectorAll<HTMLButtonElement>('[data-theme]').forEach((b) => b.addEventListener('click', () => {
+      this.h.changeTheme(b.dataset.theme as ThemeId);
+      this.renderOptions();
+    }));
+    this.panel.appendChild(themeRow);
     const toggle = (label: string, note: string, get: () => boolean, set: (v: boolean) => void) => {
       const row = document.createElement('div');
       row.className = 'option';

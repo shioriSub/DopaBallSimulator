@@ -3,12 +3,13 @@
  * - 合成音（衝突・層の破壊・低い衝撃・失敗）は sfx-synth.ts で Web Audio API から作る
  *   （音響コンセプト「データの結晶」。sfx-lab.html で試聴できる）
  * - クリア・コイン・購入・警報の音は lumina-sfx で作った WAV を使う（層の破壊の WAV は、戻せるように読み込みだけ残す）
+ * - 合成音の作り方と WAV の差し替えはテーマ（themes/）が決める。まとめる処理・頻度の計算・リミッターは、どのテーマでも共通
  * ブラウザの制限により、最初のタップ（クリック）の後から鳴らせる。
  */
-import { createMaster, createSynthOut, HitDensity, playBackdoor, playBreak, playFail, playHit, playImpact, playRushNote, type SynthOut } from './sfx-synth';
+import { createMaster, createSynthOut, HitDensity, type SynthOut } from './sfx-synth';
+import type { SampleName, SoundSkin, ThemePack } from './themes/types';
 
-type SampleName = 'breach' | 'clear' | 'alarm' | 'coin' | 'buy';
-
+/** 標準の WAV（テーマが差し替えなかった音） */
 const SAMPLES: Record<SampleName, string> = {
   breach: 'audio/breach.wav',
   clear: 'audio/clear.wav',
@@ -39,6 +40,16 @@ export class Sfx {
   /** 層が壊れる頻度（終盤の連続破壊で余韻と残響を短くする） */
   private breakDensity = new HitDensity();
   private volume = 0.7;
+  /** 今のテーマの合成音 */
+  private sound: SoundSkin;
+  /** 読み込んだ WAV（パスごと。テーマを切り替えて戻ったときに読み直さない） */
+  private loaded = new Map<string, Promise<AudioBuffer | null>>();
+  /** テーマを切り替えた回数（読み込み中に切り替わったら、古い読み込みの結果を使わない） */
+  private themeGen = 0;
+
+  constructor(theme: ThemePack) {
+    this.sound = theme.sound;
+  }
 
   get ready(): boolean {
     return this.ctx !== null;
@@ -59,18 +70,57 @@ export class Sfx {
     // 合成音の出口（種類ごとの音量の上限・共通の残響）
     this.synth = createSynthOut(ctx, this.master);
 
-    await Promise.all(
-      (Object.keys(SAMPLES) as SampleName[]).map(async (name) => {
-        try {
-          const res = await fetch(SAMPLES[name]);
-          const buf = await ctx.decodeAudioData(await res.arrayBuffer());
-          this.buffers.set(name, buf);
-        } catch {
-          // 読み込めない音は鳴らさないだけ
-        }
+    await this.loadSamples();
+    if (ctx.state === 'suspended') await ctx.resume();
+  }
+
+  /** テーマを切り替える（合成音はすぐ、WAV は読み込めたものから替わる） */
+  setTheme(theme: ThemePack): void {
+    this.sound = theme.sound;
+    this.themeGen++;
+    if (this.ctx) void this.loadSamples();
+  }
+
+  /** 今のテーマの WAV を読み込む（読み込めない音は鳴らさないだけ） */
+  private async loadSamples(): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const gen = this.themeGen;
+    const urls: Record<SampleName, string | null> = { ...SAMPLES, ...this.sound.samples };
+    const entries = await Promise.all(
+      (Object.keys(urls) as SampleName[]).map(async (name) => {
+        const url = urls[name];
+        return [name, url ? await this.loadBuffer(ctx, url) : null] as const;
       }),
     );
-    if (ctx.state === 'suspended') await ctx.resume();
+    if (gen !== this.themeGen) return;
+    for (const [name, buf] of entries) {
+      if (buf) this.buffers.set(name, buf);
+      else this.buffers.delete(name);
+    }
+  }
+
+  private loadBuffer(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+    let p = this.loaded.get(url);
+    if (!p) {
+      p = fetch(url)
+        .then((res) => res.arrayBuffer())
+        .then((data) => ctx.decodeAudioData(data))
+        .catch(() => null);
+      this.loaded.set(url, p);
+    }
+    return p;
+  }
+
+  /**
+   * オプションでテーマを選んだときの試し聞き。衝突音を4回だけ鳴らす
+   * （層の破壊の音は、ゲームの中で壊したように聞こえて紛らわしいので鳴らさない）
+   */
+  preview(): void {
+    const ctx = this.ctx;
+    if (!this.synth || !ctx || this.volume <= 0.001) return;
+    const t = ctx.currentTime + 0.02;
+    for (let i = 0; i < 4; i++) this.sound.hit(this.synth, 1, i / 4, 0, t + i * 0.09);
   }
 
   setVolume(v: number): void {
@@ -89,7 +139,7 @@ export class Sfx {
     this.sinceRush += dt;
     if (this.pendingRush > 0 && this.sinceRush >= RUSH_INTERVAL) {
       if (this.synth && this.ctx && this.volume > 0.001) {
-        playRushNote(this.synth, this.pendingRush, this.rushDensity.next(this.ctx.currentTime));
+        this.sound.rushNote(this.synth, this.pendingRush, this.rushDensity.next(this.ctx.currentTime));
       }
       this.pendingRush = 0;
       this.sinceRush = 0;
@@ -100,7 +150,7 @@ export class Sfx {
       // 0.045 秒ごとに1回へまとめているので、同時に鳴る衝突音は最大でも7〜8個。
       // 鳴る頻度が高いほど、余韻と残響を短くする（音量 0 のときは作らない）
       if (this.synth && this.ctx && this.volume > 0.001) {
-        playHit(this.synth, this.pendingHits, this.pendingPitch, this.density.next(this.ctx.currentTime));
+        this.sound.hit(this.synth, this.pendingHits, this.pendingPitch, this.density.next(this.ctx.currentTime));
       }
       this.pendingHits = 0;
       this.sinceHit = 0;
@@ -115,18 +165,25 @@ export class Sfx {
    */
   breach(index: number, big: boolean): void {
     if (this.synth && this.ctx && this.volume > 0.001) {
-      playBreak(this.synth, index, big, this.breakDensity.next(this.ctx.currentTime));
+      const density = this.breakDensity.next(this.ctx.currentTime);
+      this.sound.breakLayer(this.synth, index, big, density);
+      // テーマが層の破壊に WAV を重ねるとき（ASMR の「バキッ」など）。
+      // 連続して壊れるほど小さく、再生の速さを数%ばらつかせる（最後の1枚は少し低く重く）
+      if (this.sound.breakSample) {
+        const d = big ? 0 : density;
+        this.sample('breach', 0.8 * (1 - 0.45 * d), (big ? 0.9 : 1) * (1 + (Math.random() * 2 - 1) * 0.04));
+      }
     }
   }
 
   clear(): void {
     this.sample('clear', 0.9, 1);
     this.sample('coin', 0.6, 1.25, 0.25);
-    if (this.synth) playImpact(this.synth, 1);
+    if (this.synth) this.sound.impact(this.synth, 1);
   }
 
   fail(): void {
-    if (this.synth) playFail(this.synth);
+    if (this.synth) this.sound.fail(this.synth);
   }
 
   /** DOPA RUSH 中に層を壊したとき（連鎖が増えるほど高く） */
@@ -136,7 +193,7 @@ export class Sfx {
 
   /** バックドアが現れた（open=false）・押した（open=true） */
   backdoor(open: boolean): void {
-    if (this.synth && this.volume > 0.001) playBackdoor(this.synth, open);
+    if (this.synth && this.volume > 0.001) this.sound.backdoor(this.synth, open);
   }
 
   buy(): void {
@@ -177,7 +234,7 @@ export class Sfx {
     src.buffer = buf;
     src.playbackRate.value = rate;
     const g = ctx.createGain();
-    g.gain.value = vol;
+    g.gain.value = vol * (this.sound.sampleGain?.[name] ?? 1);
     src.connect(g).connect(this.master);
     src.start(ctx.currentTime + delay);
   }

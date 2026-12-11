@@ -4,7 +4,7 @@ import { getLang, lookup, setLangForTest, tr } from './i18n';
 import html from '../index.html?raw';
 
 // ソースと index.html を文字列として読む
-const SOURCES = import.meta.glob<string>(['./*.ts', '!./*.test.ts'], { query: '?raw', import: 'default', eager: true });
+const SOURCES = import.meta.glob<string>(['./*.ts', './themes/*.ts', '!./*.test.ts'], { query: '?raw', import: 'default', eager: true });
 
 /** ソースの tr('…') に書いた日本語の文をすべて集める */
 function usedKeys(): Map<string, string> {

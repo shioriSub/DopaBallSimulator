@@ -6,10 +6,15 @@ const STOPS = [0x3fe0ff, 0x2f8bff, 0x7a5cff, 0xc04dff, 0xff4da6, 0xff6b4d, 0xffb
 export const COLOR_CYCLE = 200;
 
 export function zoneColor(depth: number): number {
+  return cycleColor(STOPS, depth);
+}
+
+/** 色の並び stops を、COLOR_CYCLE 階層で一周するように少しずつ変えていく（テーマの差し色でも使う） */
+export function cycleColor(stops: readonly number[], depth: number): number {
   const t = (((depth - 1) % COLOR_CYCLE) + COLOR_CYCLE) % COLOR_CYCLE / COLOR_CYCLE; // 0〜1
-  const f = t * STOPS.length;
+  const f = t * stops.length;
   const i = Math.floor(f);
-  return mixColor(STOPS[i % STOPS.length], STOPS[(i + 1) % STOPS.length], f - i);
+  return mixColor(stops[i % stops.length], stops[(i + 1) % stops.length], f - i);
 }
 
 export function mixColor(a: number, b: number, t: number): number {

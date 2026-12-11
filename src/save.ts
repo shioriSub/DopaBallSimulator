@@ -9,6 +9,7 @@ import { newPrestigeState, type PrestigeState } from './prestige';
 import { mergeSingularity, newSingularityState, type SingularityState } from './singularity';
 import { emptyLevels, type Levels } from './upgrades';
 import { decodeSave, encodeSave, isEncoded, type DecodeError } from './savecode';
+import type { ThemeId } from './themes';
 
 /** 数値の調整で古いセーブと釣り合わなくなったため v2 に切り替えた（v1 は読み込まない） */
 const KEY = 'dopaball.save.v2';
@@ -21,6 +22,8 @@ export interface Settings {
   flash: boolean;
   /** 層を壊したときのガラスの破片 */
   shards: boolean;
+  /** テーマパック（見た目と効果音だけ。知らない id は main.ts でスタンダードに戻す） */
+  theme: ThemeId;
   /** 実績以外の通知（アドオンの入手・合成・ミッションクリアなど）を出すか */
   otherToasts: boolean;
   /** 実績 BACKLOG の報酬（10分ごとに通常ミッションを自動でクリア）を使うか */
@@ -130,7 +133,7 @@ export function newSave(): SaveData {
     depth: 1,
     maxDepth: 1,
     levels: emptyLevels(),
-    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, shards: true, otherToasts: true, backlogAuto: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
+    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, shards: true, theme: 'standard', otherToasts: true, backlogAuto: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
     stats: { totalData: ZERO, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0, bestKeyGain: 0, autopilot: false, smNodes: 0, smMissionClears: 0, bestPlusRarity: -1, quarantineOverflow: 0, smRunClears: 0, entropyPowerLog: 0 },
     achievements: [],
     addons: newAddonState(),

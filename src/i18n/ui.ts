@@ -254,6 +254,49 @@ export default {
   // 演出
   'ガラスの破片': ['Glass shards', '유리 파편', '玻璃碎片'],
   'ファイアウォールを壊したときに破片を飛び散らせます': ['Scatters shards when a firewall breaks', '방화벽을 부술 때 파편을 흩뿌립니다', '击破防火墙时飞散碎片'],
+  // テーマパック
+  'テーマ': ['Theme', '테마', '主题'],
+  'ボールの見た目・演出・効果音を切り替えます（強さや進み方は変わりません）': [
+    'Changes the look, effects, and sounds of the balls (does not affect power or progress)',
+    '볼의 외형·연출·효과음을 바꿉니다(강함이나 진행에는 영향이 없습니다)',
+    '切换球的外观、演出和音效（不影响强度和进度）',
+  ],
+  'スタンダード': ['Standard', '스탠다드', '标准'],
+  'データの結晶をイメージした、もとの見た目と音': [
+    'The original look and sound, inspired by crystallized data',
+    '데이터의 결정을 이미지한 원래의 외형과 소리',
+    '以数据结晶为灵感的原始外观与声音',
+  ],
+  'サイバーパンク': ['Cyberpunk', '사이버펑크', '赛博朋克'],
+  '黒いボールにシアンとマゼンタのネオン。細いネオンの軌跡、電気の火花、鋭い電子音': [
+    'Black balls with cyan and magenta neon. Thin neon trails, electric sparks, and sharp electronic sounds',
+    '검은 볼에 시안과 마젠타 네온. 가는 네온 궤적, 전기 불꽃, 날카로운 전자음',
+    '黑色球体配青色与洋红色霓虹。细霓虹轨迹、电火花与锐利的电子音',
+  ],
+  'クリスタル': ['Crystal', '크리스탈', '水晶'],
+  '透き通った宝石のボールに、水色・白・薄紫の反射。光の粒の軌跡、弾ける結晶、澄んだベルの音': [
+    'Clear gemstone balls with light-blue, white, and lilac reflections. Sparkling trails, bursting crystals, and clear bell tones',
+    '투명한 보석 볼에 하늘색·흰색·연보라 반사. 빛 알갱이 궤적, 터지는 결정, 맑은 벨 소리',
+    '透明的宝石球体，映出水蓝、白与淡紫的光泽。光点轨迹、迸裂的结晶与清澈的铃声',
+  ],
+  'ウォーター': ['Water', '워터', '水'],
+  'みずみずしい青い水の玉。浮かぶ泡の軌跡、飛び散る水滴（効果音はスタンダードと同じ）': [
+    'Fresh blue water balls. Rising bubble trails and splashing droplets (sound effects are the same as Standard)',
+    '싱그러운 파란 물방울 볼. 떠오르는 거품 궤적, 튀는 물방울 (효과음은 스탠다드와 같음)',
+    '水润的蓝色水球。上浮的气泡轨迹与飞溅的水滴（音效与标准相同）',
+  ],
+  'カジノ': ['Casino', '카지노', '赌场'],
+  '金色のコインのボール。きらめく金粉の軌跡、弾けるコイン、「チャリン」「ジャラッ」のコインの音': [
+    'Golden coin balls. Glittering gold-dust trails, bursting coins, and jingling coin sounds',
+    '금화 볼. 반짝이는 금가루 궤적, 튀어 오르는 코인, 짤랑짤랑 코인 소리',
+    '金币球体。闪耀的金粉轨迹、迸散的金币与叮当作响的硬币声',
+  ],
+  'ASMR': ['ASMR', 'ASMR', 'ASMR'],
+  '木目のボールと、木を軽く叩くやさしい音。演出は控えめで、長く聞いても疲れにくい': [
+    'Wood-grain balls and gentle wooden taps. Subtle effects that stay easy on the ears for long sessions',
+    '나뭇결 볼과 나무를 가볍게 두드리는 부드러운 소리. 연출은 차분하고 오래 들어도 피곤하지 않습니다',
+    '木纹球与轻敲木头的柔和声音。演出克制，长时间聆听也不易疲劳',
+  ],
   // DOPA RUSH
   'バックドアを開いて DOPA RUSH を始める': ['Open the backdoor and start DOPA RUSH', '백도어를 열어 DOPA RUSH 시작', '打开后门，开始 DOPA RUSH'],
   '{0} ステージ突破': ['{0} stages breached', '{0}스테이지 돌파', '突破 {0} 个关卡'],

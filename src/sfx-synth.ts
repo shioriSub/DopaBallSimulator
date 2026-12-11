@@ -14,24 +14,27 @@
  * - 衝突の頻度（HitDensity）が上がるほど、1回ごとの余韻を短く・小さくし、残響への送りも減らす
  * - 衝突音の残響は、衝突音のコンプレッサーを通ったあとから1本だけ送る（重なっても残響が膨らまない）
  * - クリアや失敗のときは衝突音を少し下げ（ダッキング）、大事な音を聞こえやすくする
+ *
+ * ここの play〜 は「スタンダード」テーマの音。partial・grain・bell などの部品は、
+ * ほかのテーマ（src/themes/）の音を組み立てるためにも export している
  */
 
 /** D4 */
 export const ROOT_HZ = 293.66;
 /** D メジャーペンタトニック（半音）。2オクターブ分 */
-const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+export const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 /**
  * 音量のエンベロープを 0 へ向かわせたあと、この時定数ぶん待ってから止める
  * （e^-6 ≈ 0.25%。止める瞬間の段差でプツッと鳴らないように）
  */
-const TAIL_TAUS = 6;
+export const TAIL_TAUS = 6;
 
 export function noteHz(semitones: number): number {
   return ROOT_HZ * Math.pow(2, semitones / 12);
 }
 
 /** x を ±pct の範囲でわずかにばらつかせる（同じ音のくり返しで機械的に聞こえないように） */
-function vary(x: number, pct: number): number {
+export function vary(x: number, pct: number): number {
   return x * (1 + (Math.random() * 2 - 1) * pct);
 }
 
@@ -168,7 +171,7 @@ export class HitDensity {
 }
 
 /** 衝突音の残響への送りを、頻度に合わせてなめらかに変える */
-function setHitVerb(o: SynthOut, density: number, t: number): void {
+export function setHitVerb(o: SynthOut, density: number, t: number): void {
   o.hitVerb.gain.setTargetAtTime(HIT_VERB * (1 - 0.8 * density), t, 0.25);
 }
 
@@ -188,7 +191,7 @@ export function duckHits(o: SynthOut, depth: number, hold: number, at?: number):
  * 1つの部分音（オシレーター）を、決めたエンベロープで鳴らす。
  * 2段の減衰: 最初に素早く落ちて（打撃感）、そのあと自然に消える。止めるのは十分に小さくなってから
  */
-function partial(
+export function partial(
   o: SynthOut, out: AudioNode, t: number, opts: {
     type: OscillatorType; hz: number; level: number; decay: number;
     /** 鳴り始めの音程の倍率（そこから hz へ glide 秒で落ちる） */
@@ -218,7 +221,7 @@ function partial(
 }
 
 /** 帯域を絞ったノイズの粒 */
-function grain(o: SynthOut, out: AudioNode, t: number, opts: { hz: number; q: number; level: number; length: number }): void {
+export function grain(o: SynthOut, out: AudioNode, t: number, opts: { hz: number; q: number; level: number; length: number }): void {
   const { ctx } = o;
   const src = ctx.createBufferSource();
   src.buffer = o.noise;
@@ -241,7 +244,7 @@ function grain(o: SynthOut, out: AudioNode, t: number, opts: { hz: number; q: nu
  * 2. そこから素早く沈む（胴の鳴り）
  * 3. 最後はゆっくり低い音程に落ち着く（余韻）
  */
-function thumpPitch(f: AudioParam, t: number, hz: number, endHz: number, len: number): void {
+export function thumpPitch(f: AudioParam, t: number, hz: number, endHz: number, len: number): void {
   f.setValueAtTime(hz * 1.7, t);
   f.exponentialRampToValueAtTime(hz, t + 0.012);
   f.exponentialRampToValueAtTime(endHz * 1.35, t + 0.012 + len * 0.22);
@@ -249,7 +252,7 @@ function thumpPitch(f: AudioParam, t: number, hz: number, endHz: number, len: nu
 }
 
 /** 鳴り終わったら出口のつなぎを外す（OfflineAudioContext では何もしない） */
-function release(o: SynthOut, node: AudioNode, end: number): void {
+export function release(o: SynthOut, node: AudioNode, end: number): void {
   const { ctx } = o;
   if (ctx instanceof AudioContext) setTimeout(() => node.disconnect(), (end - ctx.currentTime + 0.2) * 1000);
 }
@@ -542,7 +545,7 @@ export function playHit(o: SynthOut, count: number, progress: number, density = 
  * 少し上から滑り込むサイン波の本体、ずらした三角波、オクターブ上、倍音からずれた高い部分音（2.76倍・5.4倍）。
  * 戻り値は鳴り終わる時刻
  */
-function bell(o: SynthOut, out: AudioNode, t: number, hz: number, level: number, decay: number): number {
+export function bell(o: SynthOut, out: AudioNode, t: number, hz: number, level: number, decay: number): number {
   const end = partial(o, out, t, { type: 'sine', hz, level, decay, pitchFrom: 1.02, glide: 0.02, detuneCents: -5 + (Math.random() - 0.5) * 6 });
   partial(o, out, t, { type: 'triangle', hz, level: level * 0.45, decay: decay * 0.7, detuneCents: 6 });
   partial(o, out, t, { type: 'sine', hz: hz * 2, level: level * 0.3, decay: decay * 0.45, detuneCents: 3 });
@@ -552,7 +555,7 @@ function bell(o: SynthOut, out: AudioNode, t: number, hz: number, level: number,
 }
 
 /** 帯域を上へ（または下へ）動かしながら鳴らすノイズ（扉が開く「ふわっ」とした空気） */
-function sweep(o: SynthOut, out: AudioNode, t: number, opts: { from: number; to: number; length: number; level: number; q: number }): number {
+export function sweep(o: SynthOut, out: AudioNode, t: number, opts: { from: number; to: number; length: number; level: number; q: number }): number {
   const { ctx } = o;
   const src = ctx.createBufferSource();
   src.buffer = o.noise;

@@ -481,6 +481,18 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .smission.active { border-color: #7dffef; }
 .clv { display: flex; gap: 4px; }
 .clv .mini-btn.on { border-color: var(--good); color: var(--good); }
+/* テーマパック */
+/* テーマのボタンは2行に並べる（列の数 --cols は ui.ts でテーマの数の半分にする） */
+.option .theme-btns { display: grid; grid-template-columns: repeat(var(--cols, 3), auto); gap: 6px; justify-content: end; flex: none; max-width: none; }
+/* 幅が狭いときは、説明の下にボタンを置き、ボタンは横幅いっぱいに広げる（横にはみ出さないように） */
+@media (max-width: 640px) {
+  .option.theme-row { flex-direction: column; align-items: stretch; }
+  .option .theme-btns { grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); justify-content: stretch; }
+  .theme-btns .mini-btn { justify-content: center; padding-left: 4px; padding-right: 4px; }
+}
+.theme-btns .mini-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.theme-btns .mini-btn i { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
+.option .theme-desc { margin-top: 4px; color: var(--text); opacity: .75; }
 .equip-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
 .equip-col { flex: none; display: flex; flex-direction: column; gap: 8px; }
 .upd-col { flex: 1 1 130px; max-width: 190px; min-width: 130px; display: flex; flex-direction: column; gap: 6px; }
