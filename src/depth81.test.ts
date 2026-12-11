@@ -13,6 +13,7 @@ import { makeRng } from './rng';
 import { pfx } from './pfx';
 import { newSave } from './save';
 import { StageSim } from './sim';
+import { STARVATION_GRACE_SEC, STARVATION_VANISH_PER_SEC } from './stage';
 import { layerHp } from './stage';
 import { buildStats, emptyLevels, UPGRADE_BY_ID } from './upgrades';
 
@@ -507,22 +508,57 @@ describe('シンギュラリティミッションのステージ', () => {
     const next = new StageSim(1, at(2), 500, 1);
     expect(next.stats.finalPowerMult).toBeCloseTo(900);
   });
-  it('STARVATION: ボールは当たると消え、層を壊したら最後に当たった位置から増える', () => {
+  it('STARVATION: 開始から0.5秒たつと1秒に256個のボールが消え、0個になったら失敗する', () => {
     const sim = new StageSim(1, stats({}), 500, 3, null, { ballVanish: true });
-    const start = sim.balls.length;
-    let hits = 0;
-    for (let i = 0; i < SIM_HZ * 5 && hits === 0; i++) hits += sim.step(1 / SIM_HZ).hits;
-    expect(hits).toBeGreaterThan(0);
-    expect(sim.balls.length).toBe(start - hits);
-    // 全て消えたステップで層が壊れても、増殖したボールは残る
-    const one = new StageSim(1, stats({}), 500, 3, null, { ballVanish: true });
-    one.balls.length = 1;
-    one.layers[0].hp = new Decimal(1e-9);
-    let ev = one.step(1 / SIM_HZ);
-    for (let i = 0; i < SIM_HZ * 5 && ev.hits === 0; i++) ev = one.step(1 / SIM_HZ);
+    sim.layers[0].hp = new Decimal(1e300);
+    while (sim.balls.length < 600) sim.balls.push({ ...sim.balls[0], x: 10 + sim.balls.length * 3 });
+    // 猶予の間は消えない（当たっても消えない）
+    const graceSteps = Math.round(STARVATION_GRACE_SEC * SIM_HZ);
+    for (let i = 0; i < graceSteps; i++) sim.step(1 / SIM_HZ);
+    expect(sim.balls.length).toBe(600);
+    // そこから1秒で256個消える
+    for (let i = 0; i < SIM_HZ; i++) sim.step(1 / SIM_HZ);
+    expect(sim.balls.length).toBe(600 - STARVATION_VANISH_PER_SEC);
+    // 残りが全て消えるまで待つ（消える数から秒数を出す）
+    const rest = Math.ceil(600 / STARVATION_VANISH_PER_SEC);
+    for (let i = 0; i < SIM_HZ * rest; i++) sim.step(1 / SIM_HZ);
+    expect(sim.balls.length).toBe(0);
+    expect(sim.state).toBe('failed');
+    // 層を壊せば、消えた分をふつうに増殖で取り戻せる
+    const two = new StageSim(1, stats({}), 500, 3, null, { ballVanish: true });
+    while (two.balls.length < 400) two.balls.push({ ...two.balls[0], x: 10 + two.balls.length * 5 });
+    two.layers[0].hp = new Decimal(1e-9);
+    let ev = two.step(1 / SIM_HZ);
+    for (let i = 0; i < SIM_HZ && ev.broken.length === 0; i++) ev = two.step(1 / SIM_HZ);
     expect(ev.broken.length).toBe(1);
-    expect(one.balls.length).toBe(one.stats.split);
-    expect(one.state).toBe('running');
+    expect(two.state).toBe('running');
+  });
+  it('STARVATION: 過剰複製が残っていれば、そちらから先に減る', () => {
+    const sim = new StageSim(1, stats({}), 500, 3, null, { ballVanish: true });
+    sim.layers[0].hp = new Decimal(1e300);
+    while (sim.balls.length < 400) sim.balls.push({ ...sim.balls[0], x: 10 + sim.balls.length * 3 });
+    sim.overflow = 300;
+    const mult = sim.overflowMult;
+    const graceSteps = Math.round(STARVATION_GRACE_SEC * SIM_HZ);
+    for (let i = 0; i < graceSteps + SIM_HZ; i++) sim.step(1 / SIM_HZ);
+    // 1秒で消える分は全て過剰複製から（フィールドのボールはそのまま）
+    expect(sim.overflow).toBe(300 - STARVATION_VANISH_PER_SEC);
+    expect(sim.balls.length).toBe(400);
+    expect(sim.overflowMult).toBeLessThan(mult);
+    // 過剰複製がなくなってから、フィールドのボールが減る
+    for (let i = 0; i < SIM_HZ; i++) sim.step(1 / SIM_HZ);
+    expect(sim.overflow).toBe(0);
+    expect(sim.balls.length).toBe(400 - (2 * STARVATION_VANISH_PER_SEC - 300));
+  });
+  it('ボールが消えるギミックも、過剰複製が残っていればそちらから先に減る', () => {
+    const sim = new StageSim(1, stats({}), 500, 3, null, { gimmick: { ballLossPerSec: 50 } });
+    sim.layers[0].hp = new Decimal(1e300);
+    while (sim.balls.length < 100) sim.balls.push({ ...sim.balls[0], x: 10 + sim.balls.length * 3 });
+    sim.overflow = 30;
+    for (let i = 0; i < SIM_HZ; i++) sim.step(1 / SIM_HZ);
+    // 50個のうち30個は過剰複製から、残り20個がフィールドのボール
+    expect(sim.overflow).toBe(0);
+    expect(sim.balls.length).toBe(80);
   });
   it('HONEYPOT: 当たるたびに逆探知ゲージが進む（逆探知の倍率をかける）', () => {
     const st = stats({});

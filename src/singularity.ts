@@ -14,7 +14,7 @@ import { MISSIONS, recordClear, type MissionId } from './missions';
 import { emptyMods, type Mods } from './mods';
 import { PMISSIONS, resetRun, syncPrestige, type PMissionId, type ResetResult } from './prestige';
 import type { SaveData } from './save';
-import { QUARANTINE_BOSS_LAYERS, QUARANTINE_LAYERS } from './stage';
+import { QUARANTINE_BOSS_LAYERS, QUARANTINE_LAYERS, STARVATION_VANISH_PER_SEC } from './stage';
 import { UPGRADES } from './upgrades';
 import { tr } from './i18n';
 
@@ -279,9 +279,9 @@ export const QUARANTINE_HP_DEPTH = 120;
 /** STARVATION（id は deadlock のまま）: 通常のステージの耐久値を、この深度だけ深いものにする */
 export const STARVATION_HP_DEPTH = 100;
 /** HONEYPOT: 通常のステージの耐久値を、この深度だけ深いものにする */
-export const HONEYPOT_HP_DEPTH = 100;
+export const HONEYPOT_HP_DEPTH = 120;
 /** HONEYPOT: 衝突1回ごとに逆探知ゲージが進む量（満タンが1。逆探知の倍率をかける） */
-export const HONEYPOT_TRACE_PER_HIT = 0.005;
+export const HONEYPOT_TRACE_PER_HIT = 0.04;
 /** 1つのミッションで、記録10深度ごとにもらえるコンピュートの上限 */
 export const COMPUTE_PER_MISSION = 16;
 /** 最初に持っているコンピュート */
@@ -305,7 +305,7 @@ export const SMISSIONS: SMissionDef[] = [
   },
   {
     id: 'deadlock', name: 'STARVATION', sub: tr('資源枯渇'),
-    debuff: tr('ボールがファイアウォールに当たるたびに消え、ファイアウォールの耐久値が{0}階層分深いものになる', STARVATION_HP_DEPTH),
+    debuff: tr('毎秒{0}個のボールが消え、ファイアウォールの耐久値が{1}階層分深いものになる', STARVATION_VANISH_PER_SEC, STARVATION_HP_DEPTH),
     effect: (d) => tr('データで買う強化のレベル1つごとに、獲得データ量 +{0}%', fmtPct(d / 100)),
     icon: '<circle cx="8" cy="12" r="4"/><circle cx="16" cy="12" r="4"/><path d="M8 8l8 8M16 8l-8 8"/>',
   },

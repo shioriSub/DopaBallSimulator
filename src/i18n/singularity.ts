@@ -72,10 +72,10 @@ export default {
   ],
   '初期ボール数 +{0} 個、増殖数 +{1} 個': ['Starting Balls +{0}, Replication +{1}', '초기 볼 수 +{0}개, 증식 수 +{1}개', '初始球数 +{0} 个，增殖数 +{1} 个'],
   '資源枯渇': ['Starvation', '자원 고갈', '资源枯竭'],
-  'ボールがファイアウォールに当たるたびに消え、ファイアウォールの耐久値が{0}階層分深いものになる': [
-    'Balls vanish whenever they hit a firewall, and firewall durability is that of {0} depths deeper',
-    '볼이 방화벽에 맞을 때마다 사라지고, 방화벽 내구도가 {0}계층만큼 깊은 것이 된다',
-    '球每次碰到防火墙就会消失，且防火墙耐久值变为深 {0} 个深度后的数值',
+  '毎秒{0}個のボールが消え、ファイアウォールの耐久値が{1}階層分深いものになる': [
+    '{0} balls vanish every second, and firewall durability is that of {1} depths deeper',
+    '매초 볼 {0}개가 사라지고, 방화벽 내구도가 {1}계층만큼 깊은 것이 된다',
+    '每秒消失 {0} 个球，且防火墙耐久值变为深 {1} 个深度后的数值',
   ],
   'データで買う強化のレベル1つごとに、獲得データ量 +{0}%': ['Data Gain +{0}% per level of data upgrades', '데이터로 사는 강화 레벨 1마다 데이터 획득량 +{0}%', '用数据购买的强化每 1 级，数据获取量 +{0}%'],
   'ハニーポット': ['Honeypot', '허니팟', '蜜罐'],

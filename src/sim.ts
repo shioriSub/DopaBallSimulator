@@ -13,7 +13,7 @@ import {
 import { Decimal, ZERO } from './big';
 import { makeRng } from './rng';
 import { shrinkBalls } from './upgrades';
-import { clearBonus, isBoss, layerCount, layerData, layerHp, QUARANTINE_LAYERS, quarantineLayerCount, traceSeconds } from './stage';
+import { clearBonus, isBoss, layerCount, layerData, layerHp, QUARANTINE_LAYERS, quarantineLayerCount, STARVATION_GRACE_SEC, STARVATION_VANISH_PER_SEC, traceSeconds } from './stage';
 import type { Gimmick, MissionStage } from './missions';
 import { applyPowerExp, type Stats } from './upgrades';
 
@@ -27,7 +27,7 @@ export interface StageExtra {
   smHpDepth?: number;
   /** 層が3枚（ボスは6枚）になる（QUARANTINE。通常ミッションのステージも3枚。耐久値は smHpDepth で上げる） */
   quarantine?: boolean;
-  /** ボールがファイアウォールに当たると消える（STARVATION） */
+  /** 1秒に STARVATION_VANISH_PER_SEC 個、ランダムなボールが消える（STARVATION。ミッションのギミックとは別に数える） */
   ballVanish?: boolean;
   /** 衝突1回ごとに逆探知ゲージが進む量（HONEYPOT。逆探知の倍率をかける） */
   tracePerHit?: number;
@@ -38,8 +38,6 @@ export interface Ball {
   y: number;
   vx: number;
   vy: number;
-  /** STARVATION で、このステップに当たって消える */
-  vanish?: boolean;
 }
 
 export interface Layer {
@@ -129,8 +127,10 @@ export class StageSim {
   revived = false;
   /** 層1枚を壊したときのデータの倍率（QUARANTINE で層が少ないぶん増やす） */
   private layerDataMult = 1;
-  /** ボールが当たると消える（STARVATION） */
+  /** 1秒ごとに、ランダムなボールが消える（STARVATION） */
   private readonly ballVanish: boolean;
+  /** STARVATION で消えるボールの端数 */
+  private starveAcc = 0;
   /** 衝突1回ごとに逆探知ゲージが進む量（HONEYPOT） */
   private readonly tracePerHit: number;
   /** 最後にボールが当たった位置（ボールが全て消えたあとの増殖の位置に使う） */
@@ -294,7 +294,6 @@ export class StageSim {
     const dExp = st.damageExp;
     // 耐久値が半分を切ったか（層の最大耐久値はステップの間は変わらない）
     const halfMax = layer ? layer.max.div(2) : ZERO;
-    let vanished = false;
 
     for (const b of this.balls) {
       b.vy += g * dt;
@@ -337,14 +336,7 @@ export class StageSim {
         this.lastHitX = b.x;
         // HONEYPOT: 当たるたびに逆探知ゲージが進む
         if (this.tracePerHit > 0) this.trace += this.tracePerHit * st.traceMult;
-        // STARVATION: 当たったボールは消える（あとでまとめて取り除く）
-        if (this.ballVanish) { b.vanish = true; vanished = true; }
       }
-    }
-    if (vanished) {
-      let k = 0;
-      for (const b of this.balls) if (!b.vanish) this.balls[k++] = b;
-      this.balls.length = k;
     }
     // 衝突ごとのデータ（Typosquatting の決まった量は、獲得データ量の倍率をかけない）とクリティカルごとのデータ
     if (ev.hits > 0 && (st.hitDataPct > 0 || st.hitDataFlat > 0)) {
@@ -382,6 +374,13 @@ export class StageSim {
     }
 
     if (this.state === 'running' && this.gimmick) this.applyGimmick(dt);
+    // STARVATION: 1秒に256個、ランダムなボールが消える（ミッションのギミックで消える分とは別）。
+    // ステージ開始から STARVATION_GRACE_SEC 秒（0.5秒）たつまでは消えない（説明文には書かない効果。またぐステップは、またいだあとの分だけ数える）
+    if (this.state === 'running' && this.ballVanish) {
+      const t = Math.min(dt, this.time - STARVATION_GRACE_SEC);
+      // 過剰複製が残っていれば、そちらから先に減らす（威力の倍率が下がる）。なくなってからフィールドのボールが消える
+      if (t > 0) this.starveAcc = this.loseBalls(this.starveAcc + STARVATION_VANISH_PER_SEC * t);
+    }
 
     if (this.state === 'running') {
       // ミッションは基準の深度がボスの深度でも、逆探知までの時間は通常と同じ
@@ -415,24 +414,33 @@ export class StageSim {
   /** ギミック（ボールが消える、層が回復する） */
   private applyGimmick(dt: number): void {
     const g = this.gimmick!;
-    if (g.ballLossPerSec) {
-      this.lossAcc += g.ballLossPerSec * dt;
-      while (this.lossAcc >= 1 - 1e-9 && this.balls.length > 0) {
-        this.lossAcc -= 1;
-        // どのボールが消えるかはランダム（最後の要素と入れ替えて取り除く）
-        const i = Math.floor(this.rand() * this.balls.length);
-        this.balls[i] = this.balls[this.balls.length - 1];
-        this.balls.pop();
-      }
-    }
+    // 過剰複製が残っていれば、そちらから先に減らす（STARVATION と同じ）
+    if (g.ballLossPerSec) this.lossAcc = this.loseBalls(this.lossAcc + g.ballLossPerSec * dt);
     const layer = this.layers[this.cur];
     if (g.regenPct && layer) layer.hp = Decimal.min(layer.max, layer.hp.add(layer.max.mul(g.regenPct * dt)));
+  }
+
+  /** acc 個（端数つき）のボールを消し、残りの端数を返す。過剰複製が残っていればそちらから先に減らし、なくなったらランダムなボールを消す */
+  private loseBalls(acc: number): number {
+    if (this.overflow > 0 && acc >= 1 - 1e-9) {
+      const n = Math.min(this.overflow, Math.floor(acc + 1e-9));
+      this.overflow -= n;
+      acc -= n;
+    }
+    while (acc >= 1 - 1e-9 && this.balls.length > 0) {
+      acc -= 1;
+      // どのボールが消えるかはランダム（最後の要素と入れ替えて取り除く）
+      const i = Math.floor(this.rand() * this.balls.length);
+      this.balls[i] = this.balls[this.balls.length - 1];
+      this.balls.pop();
+    }
+    return acc;
   }
 
   /** 層を壊したときにボールを増やす。上限を超えた分は威力に変換する */
   private multiply(): void {
     const n = this.balls.length;
-    // STARVATION で全て消えていたら、最後に当たった位置から増やす
+    // ボールが全て消えていたら（念のため）、最後に当たった位置から増やす
     const fallback = { x: this.lastHitX, y: (this.layers[this.cur]?.y ?? LAYER_TOP) - BALL_R, vx: 0, vy: 0 };
     // 増殖数に加えて、今のボール数の一定割合を追加（端数は確率で1個）
     let count = this.stats.split;

@@ -204,8 +204,18 @@ export class Ui {
   /** 解放状況などが変わったとき、タブと中身をすべて描き直す */
   refreshAll(): void {
     this.renderTabs();
-    // アドオンをドラッグしている最中は、中身を描き直さない
-    if (this.tab !== 'upgrade' && !document.querySelector('.ghost')) this.renderPanel(true);
+    // アドオンをドラッグしている最中と、セーブの文字列を扱っている最中は、中身を描き直さない
+    if (this.tab !== 'upgrade' && !document.querySelector('.ghost') && !this.saveIoBusy()) this.renderPanel(true);
+  }
+
+  /**
+   * オプションのセーブの書き出し・読み込みの欄を使っている最中か（カーソルがある、書き出した文字列を表示中、貼り付けた文字列がある）。
+   * 通知といっしょに描き直すと、欄が作り直されて選択やカーソルが外れ、コピーや貼り付けがしにくくなるため
+   */
+  private saveIoBusy(): boolean {
+    if (this.tab !== 'option') return false;
+    const areas = this.panel.querySelectorAll<HTMLTextAreaElement>('textarea.save-code');
+    return [...areas].some((a) => a === document.activeElement || (!a.hidden && a.value !== ''));
   }
 
   private renderTabs(): void {

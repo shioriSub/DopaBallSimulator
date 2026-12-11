@@ -336,7 +336,7 @@ describe('シンギュラリティミッション', () => {
     const upCost = costAt(UPGRADE_BY_ID.power, 3);
     const skillCost = nodeCost(s, 'n11');
     startSMission(s, 'deadlock');
-    // STARVATION: ボールが当たると消え、耐久値は100階層深いもの（値段は変わらない）
+    // STARVATION: 毎秒ランダムなボールが消え、耐久値は100階層深いもの（値段は変わらない）
     expect(pfx.ballVanish).toBe(true);
     expect(pfx.smHpDepth).toBe(100);
     expect(costAt(UPGRADE_BY_ID.power, 3).toNumber()).toBeCloseTo(upCost.toNumber());
@@ -345,9 +345,9 @@ describe('シンギュラリティミッション', () => {
     expect(pfx.ballVanish).toBe(false);
     const base = currentStats(s);
     startSMission(s, 'honeypot');
-    // HONEYPOT: 当たるたびに逆探知ゲージが 0.5% 進み、耐久値は100階層深いもの（速度と逆探知の倍率は変わらない）
-    expect(pfx.tracePerHit).toBe(0.005);
-    expect(pfx.smHpDepth).toBe(100);
+    // HONEYPOT: 当たるたびに逆探知ゲージが 4% 進み、耐久値は120階層深いもの（速度と逆探知の倍率は変わらない）
+    expect(pfx.tracePerHit).toBe(0.04);
+    expect(pfx.smHpDepth).toBe(120);
     expect(currentStats(s).speed).toBeCloseTo(base.speed);
     expect(currentStats(s).traceMult).toBeCloseTo(base.traceMult);
     endSMission(s);

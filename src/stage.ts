@@ -22,6 +22,10 @@ export function layerCount(depth: number): number {
   return 10 + 2 * zone + (isBoss(depth) ? BOSS_EXTRA_LAYERS : 0);
 }
 
+/** STARVATION で、1秒ごとに消えるランダムなボールの数 */
+export const STARVATION_VANISH_PER_SEC = 256;
+/** STARVATION で、ステージ開始からボールが消え始めるまでの秒数（説明文には書かない効果） */
+export const STARVATION_GRACE_SEC = 0.5;
 /** QUARANTINE の間の層の数（ボスは別） */
 export const QUARANTINE_LAYERS = 3;
 export const QUARANTINE_BOSS_LAYERS = 6;
