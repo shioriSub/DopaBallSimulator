@@ -247,7 +247,7 @@ const ui = new Ui(save, {
     writeSave(save);
   },
   prestigeChanged() {
-    // 圧縮機能や自動購入の切り替え。圧縮は威力もボールの数も次のステージから（StageSim が始めたときの段階を保つ）
+    // 圧縮機能や自動購入の切り替え。圧縮は威力も増殖数も次のステージから（StageSim が始めたときの段階を保つ）
     sim.stats = stageStats();
     ui.refreshAll();
     writeSave(save);

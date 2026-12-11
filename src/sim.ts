@@ -12,6 +12,7 @@ import {
 } from './config';
 import { Decimal, ZERO } from './big';
 import { makeRng } from './rng';
+import { shrinkBalls } from './upgrades';
 import { clearBonus, isBoss, layerCount, layerData, layerHp, QUARANTINE_LAYERS, quarantineLayerCount, traceSeconds } from './stage';
 import type { Gimmick, MissionStage } from './missions';
 import { applyPowerExp, type Stats } from './upgrades';
@@ -97,7 +98,7 @@ export class StageSim {
   /** このステージで手に入れたデータ（失敗時のボーナス計算に使う） */
   stageData: Decimal = ZERO;
   state: StageState = 'running';
-  /** ステージを始めたときの圧縮の段階（途中で変えても、ボールの数と同じく威力も次のステージから） */
+  /** ステージを始めたときの圧縮の段階（途中で変えても、増殖数も威力も次のステージから） */
   readonly compress: number;
   private st!: Stats;
   get stats(): Stats {
@@ -108,6 +109,7 @@ export class StageSim {
     this.st = d === 0 ? stats : {
       ...stats,
       compress: this.compress,
+      split: shrinkBalls(stats.splitRaw, this.compress),
       finalPowerMult: stats.finalPowerMult * COMPRESS_POWER ** d,
       hitGain: stats.hitGain.mul(COMPRESS_HIT_GAIN ** d),
       hitGainAtCap: stats.hitGainAtCap.mul(COMPRESS_HIT_GAIN ** d),

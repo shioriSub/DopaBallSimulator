@@ -448,12 +448,12 @@ describe('シンギュラリティミッションのステージ', () => {
     // クリティカル ×4 と ×16 の差は、0.5 乗で 2倍になる
     expect(firstHit(13) / firstHit(1)).toBeCloseTo(2);
   });
-  it('QUARANTINE: 層は3枚（ボスは6枚）で、耐久値は125階層深いもの、データの合計は同じ', () => {
+  it('QUARANTINE: 層は3枚（ボスは6枚）で、耐久値は120階層深いもの、データの合計は同じ', () => {
     for (const depth of [1, 50, 99, 100, 160]) {
       const a = new StageSim(depth, stats({}), 500, 1);
-      const q = new StageSim(depth, stats({}), 500, 1, null, { quarantine: true, smHpDepth: 125 });
+      const q = new StageSim(depth, stats({}), 500, 1, null, { quarantine: true, smHpDepth: 120 });
       expect(q.layerCount).toBe(depth % 20 === 0 ? 6 : 3);
-      q.layers.forEach((l, i) => expect(l.max).toEqual(layerHp(depth + 125, i)));
+      q.layers.forEach((l, i) => expect(l.max).toEqual(layerHp(depth + 120, i)));
       // 層1枚のデータは本来の枚数分を割り振る
       const data = (s: StageSim) => {
         for (const l of s.layers) l.hp = new Decimal(1e-9);
@@ -474,7 +474,7 @@ describe('シンギュラリティミッションのステージ', () => {
   it('QUARANTINE では通常ミッションのステージも3枚。データの合計（クリアボーナスを含む）は同じ', () => {
     const ms = missionStage('encryption', 1);
     const run = (q: boolean) => {
-      const sim = new StageSim(1, stats({}), 500, 1, ms, { quarantine: q, smHpDepth: 125 });
+      const sim = new StageSim(1, stats({}), 500, 1, ms, { quarantine: q, smHpDepth: 120 });
       const n = sim.layerCount;
       for (const l of sim.layers) l.hp = new Decimal(1e-9);
       let d = 0;
@@ -487,9 +487,18 @@ describe('シンギュラリティミッションのステージ', () => {
     expect(a.n).toBe(ms.layers);
     expect(q.d / a.d).toBeCloseTo(1, 5);
   });
-  it('圧縮の段階をステージの途中で変えても、威力はボールの数と同じく次のステージから', () => {
+  it('圧縮の段階をステージの途中で変えても、威力も増殖数も次のステージから', () => {
     const mults = (c: number) => ({ power: 30 ** c, data: 1, hitGain: 300 ** c, startBalls: 1, compress: c, balls: 1, hitGainBase: 1, critMult: 1, trace: 1, startBallsAdd: 0, split: 1 });
-    const at = (c: number) => buildStats(emptyLevels(), emptyMods(), 1, 0, 0, mults(c));
+    const levels = { ...emptyLevels(), split: 40 };
+    const at = (c: number) => buildStats(levels, emptyMods(), 1, 0, 0, mults(c));
+    expect(at(0).split).toBeGreaterThan(at(2).split);
+    // 圧縮を上げた／下げた／切った
+    for (const [from, to] of [[0, 2], [2, 0], [1, 3], [3, 1]]) {
+      const s = new StageSim(1, at(from), 500, 1);
+      s.stats = at(to);
+      expect(s.stats.split).toBe(at(from).split);
+      expect(s.stats.finalPowerMult).toBeCloseTo(at(from).finalPowerMult);
+    }
     const sim = new StageSim(1, at(0), 500, 1);
     sim.stats = at(2);
     expect(sim.stats.compress).toBe(0);

@@ -258,7 +258,10 @@ export interface Stats {
   maxDepth: number;
   /** ステージ開始時の共有の威力（衝突ごとの威力上昇の何回分か） */
   startSharedHits: number;
+  /** 増殖数（圧縮をかけたあと） */
   split: number;
+  /** 圧縮をかける前の増殖数（圧縮の段階をステージの途中で変えたとき、始めたときの段階でかけ直すのに使う） */
+  splitRaw: number;
   /** 増殖のとき、今のボール数のこの割合を追加 */
   replicatorPct: number;
   startBalls: number;
@@ -336,12 +339,18 @@ export function checksumOk(levels: Levels): boolean {
   return pfx.checksumMod <= 0 || totalLevel(levels) % pfx.checksumMod === 0;
 }
 
+/** 圧縮機能: 1段階ごとにボールの数を10分の1にする（端数は切り上げ、最低1個） */
+export function shrinkBalls(n: number, compress: number): number {
+  return compress > 0 ? Math.max(1, Math.ceil(n * Math.pow(0.1, compress) - 1e-9)) : n;
+}
+
 export function buildStats(
   levels: Levels, mods: Mods = emptyMods(), maxDepth = 1, missionLevels = 0, heldData: DecimalSource = 0, px: StatMults = NO_MULTS,
 ): Stats {
   const v = (id: UpgradeId) => UPGRADE_BY_ID[id].value(levels[id]);
   // 圧縮機能: 1段階ごとに初期ボール数と増殖数が10分の1（端数は切り上げ、最低1個）
-  const shrink = (n: number) => (px.compress > 0 ? Math.max(1, Math.ceil(n * Math.pow(0.1, px.compress) - 1e-9)) : n);
+  const shrink = (n: number) => shrinkBalls(n, px.compress);
+  const splitRaw = Math.round((v('split') + Math.round(mods.splitAdd)) * px.balls * px.split);
   // Daemon の分は強化の値に足すので、BufferOverflow などの % もかかる（FINE-TUNE は強化の値だけ）
   // FINE-TUNE（hitGainBase > 1）: 強化の値 v を v × max(100, v) にする（100 を超えたら2乗）
   const upHitGain = v('hitGain');
@@ -388,7 +397,8 @@ export function buildStats(
     overflowHitGain: mods.overflowHitGain > 0,
     maxDepth,
     startSharedHits: mods.startSharedHits,
-    split: shrink(Math.round((v('split') + Math.round(mods.splitAdd)) * px.balls * px.split)),
+    split: shrink(splitRaw),
+    splitRaw,
     replicatorPct: mods.replicatorPct,
     startBalls: shrink(Math.max(1, Math.round(v('startBalls') * (1 + mods.startBallsPct) * px.startBalls * px.balls + px.startBallsAdd))),
     speed: v('speed') * Math.max(MIN_SPEED, 1 + mods.speedPct),

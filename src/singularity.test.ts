@@ -327,26 +327,26 @@ describe('シンギュラリティミッション', () => {
     expect(currentStats(s).damageExp).toBeCloseTo(0.25);
     endSMission(s);
     startSMission(s, 'quarantine');
-    // QUARANTINE: 層が3枚（ボスは6枚）、耐久値は125階層深いもの
+    // QUARANTINE: 層が3枚（ボスは6枚）、耐久値は120階層深いもの
     expect(pfx.quarantine).toBe(true);
-    expect(pfx.smHpDepth).toBe(125);
+    expect(pfx.smHpDepth).toBe(120);
     endSMission(s);
     expect(pfx.quarantine).toBe(false);
     expect(pfx.smHpDepth).toBe(0);
     const upCost = costAt(UPGRADE_BY_ID.power, 3);
     const skillCost = nodeCost(s, 'n11');
     startSMission(s, 'deadlock');
-    // STARVATION: ボールが当たると消え、耐久値は75階層深いもの（値段は変わらない）
+    // STARVATION: ボールが当たると消え、耐久値は100階層深いもの（値段は変わらない）
     expect(pfx.ballVanish).toBe(true);
-    expect(pfx.smHpDepth).toBe(75);
+    expect(pfx.smHpDepth).toBe(100);
     expect(costAt(UPGRADE_BY_ID.power, 3).toNumber()).toBeCloseTo(upCost.toNumber());
     expect(nodeCost(s, 'n11')).toBe(skillCost);
     endSMission(s);
     expect(pfx.ballVanish).toBe(false);
     const base = currentStats(s);
     startSMission(s, 'honeypot');
-    // HONEYPOT: 当たるたびに逆探知ゲージが 0.1% 進み、耐久値は100階層深いもの（速度と逆探知の倍率は変わらない）
-    expect(pfx.tracePerHit).toBe(0.001);
+    // HONEYPOT: 当たるたびに逆探知ゲージが 0.5% 進み、耐久値は100階層深いもの（速度と逆探知の倍率は変わらない）
+    expect(pfx.tracePerHit).toBe(0.005);
     expect(pfx.smHpDepth).toBe(100);
     expect(currentStats(s).speed).toBeCloseTo(base.speed);
     expect(currentStats(s).traceMult).toBeCloseTo(base.traceMult);

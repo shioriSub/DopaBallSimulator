@@ -275,13 +275,13 @@ export interface SMissionDef {
 /** ENTROPY: 最終的なダメージ（クリティカルや層への倍率をかけたあと）にかける指数 */
 export const ENTROPY_EXP = 0.25;
 /** QUARANTINE: 通常のステージの耐久値を、この深度だけ深いものにする（データは元の深度のまま） */
-export const QUARANTINE_HP_DEPTH = 125;
+export const QUARANTINE_HP_DEPTH = 120;
 /** STARVATION（id は deadlock のまま）: 通常のステージの耐久値を、この深度だけ深いものにする */
-export const STARVATION_HP_DEPTH = 75;
+export const STARVATION_HP_DEPTH = 100;
 /** HONEYPOT: 通常のステージの耐久値を、この深度だけ深いものにする */
 export const HONEYPOT_HP_DEPTH = 100;
 /** HONEYPOT: 衝突1回ごとに逆探知ゲージが進む量（満タンが1。逆探知の倍率をかける） */
-export const HONEYPOT_TRACE_PER_HIT = 0.001;
+export const HONEYPOT_TRACE_PER_HIT = 0.005;
 /** 1つのミッションで、記録10深度ごとにもらえるコンピュートの上限 */
 export const COMPUTE_PER_MISSION = 16;
 /** 最初に持っているコンピュート */
