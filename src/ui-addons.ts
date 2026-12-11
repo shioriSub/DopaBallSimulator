@@ -261,6 +261,19 @@ export class AddonPanel {
   }
 
   private bind(): void {
+    // ? の説明は ? の右端にそろえて出す。スマホで画面の左へはみ出すときは、右へずらして画面に収める
+    this.root.querySelectorAll<HTMLElement>('.help').forEach((h) => {
+      const pop = h.querySelector<HTMLElement>('.help-pop');
+      if (!pop) return;
+      const fit = () => {
+        pop.style.right = '0';
+        const r = pop.getBoundingClientRect();
+        // 説明が出ていないとき（大きさ 0）は何もしない
+        if (r.width > 0 && r.left < 8) pop.style.right = `${r.left - 8}px`;
+      };
+      // スマホではタップ（click）で出る
+      for (const ev of ['mouseenter', 'focusin', 'click']) h.addEventListener(ev, fit);
+    });
     this.root.querySelectorAll<HTMLElement>('.slots .addon[data-uid], .inv .addon').forEach((el) => this.makeDraggable(el));
     this.root.querySelectorAll<HTMLButtonElement>('[data-take]').forEach((b) => b.addEventListener('click', () => {
       if (this.locked) return;
