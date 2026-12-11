@@ -234,4 +234,28 @@ export default {
   '逆探知速度': ['Trace Speed', '역추적 속도', '反追踪速度'],
   'ゲージ速度': ['Gauge speed', '게이지 속도', '计量条速度'],
   '1回ごとに': ['Per hit', '1회마다', '每次'],
+  // セーブの書き出し・読み込み
+  'セーブデータを読み込めませんでした': ['Could not load your save data', '세이브 데이터를 불러오지 못했습니다', '无法读取存档'],
+  '壊れているか、書き換えられているため、最初から始めます': ['It is corrupted or has been modified, so the game starts over', '손상되었거나 변조되어 처음부터 시작합니다', '存档已损坏或被篡改，将从头开始'],
+  'セーブの文字列ではありません。書き出した文字列をすべて貼り付けてください': ['This is not a save string. Paste the whole exported string', '세이브 문자열이 아닙니다. 내보낸 문자열을 전부 붙여 넣으세요', '这不是存档字符串。请粘贴完整的导出字符串'],
+  'セーブの文字列が壊れているか、書き換えられているため読み込めません': ['The save string is corrupted or has been modified and cannot be loaded', '세이브 문자열이 손상되었거나 변조되어 불러올 수 없습니다', '存档字符串已损坏或被篡改，无法读取'],
+  'セーブデータ': ['Save data', '세이브 데이터', '存档'],
+  '書き出し': ['Export', '내보내기', '导出'],
+  '今のセーブを文字列にします。コピーして保管しておくと、別のブラウザや端末で読み込めます': ['Turns your current save into a string. Keep a copy to load it in another browser or device', '현재 세이브를 문자열로 만듭니다. 복사해 두면 다른 브라우저나 기기에서 불러올 수 있습니다', '将当前存档转换为字符串。复制保存后，可在其他浏览器或设备上读取'],
+  '書き出す': ['Export', '내보내기', '导出'],
+  '書き出したセーブ': ['Exported save', '내보낸 세이브', '导出的存档'],
+  'コピーしました': ['Copied', '복사했습니다', '已复制'],
+  '読み込み': ['Import', '불러오기', '导入'],
+  '書き出した文字列を貼り付けて読み込みます。今のセーブは上書きされます': ['Paste an exported string to load it. Your current save will be overwritten', '내보낸 문자열을 붙여 넣어 불러옵니다. 현재 세이브는 덮어쓰입니다', '粘贴导出的字符串并读取。当前存档将被覆盖'],
+  '読み込む': ['Import', '불러오기', '导入'],
+  '読み込むセーブ': ['Save to import', '불러올 세이브', '要导入的存档'],
+  '読み込む文字列を貼り付けてください': ['Paste the string to import', '불러올 문자열을 붙여 넣으세요', '请粘贴要导入的字符串'],
+  '今のセーブを上書きして読み込みますか？この操作は元に戻せません。': ['Overwrite your current save and import? This cannot be undone.', '현재 세이브를 덮어쓰고 불러올까요? 이 작업은 되돌릴 수 없습니다.', '要覆盖当前存档并导入吗？此操作无法撤销。'],
+  // 演出
+  'ガラスの破片': ['Glass shards', '유리 파편', '玻璃碎片'],
+  'ファイアウォールを壊したときに破片を飛び散らせます': ['Scatters shards when a firewall breaks', '방화벽을 부술 때 파편을 흩뿌립니다', '击破防火墙时飞散碎片'],
+  // DOPA RUSH
+  'バックドアを開いて DOPA RUSH を始める': ['Open the backdoor and start DOPA RUSH', '백도어를 열어 DOPA RUSH 시작', '打开后门，开始 DOPA RUSH'],
+  '{0} ステージ突破': ['{0} stages breached', '{0}스테이지 돌파', '突破 {0} 个关卡'],
+  '{0} 層破壊': ['{0} layers broken', '{0}층 파괴', '击破 {0} 层'],
 } satisfies Dict;

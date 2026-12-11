@@ -89,6 +89,23 @@
     </div>
   </section>
 
+  <section>
+    <h2>5. DOPA RUSH</h2>
+    <p class="desc">バックドアが現れたとき・押したときの音と、ラッシュ中に層を壊すたびに重ねる連鎖音。どれも層の破壊と同じ結晶の鐘でできています。連鎖音はゲームと同じく 0.07 秒ごとに1回へまとめ、続くほど控えめになります。</p>
+    <div class="row">
+      <button class="new" id="bdShow">バックドアが現れた</button>
+      <button class="new" id="bdOpen">バックドアを押した</button>
+    </div>
+    <div class="row">
+      <label>連鎖の数 <input id="rushCombo" type="range" min="1" max="40" value="1"><output id="rushComboOut">1</output></label>
+      <button class="new" id="rushOne">連鎖音: 1回</button>
+    </div>
+    <div class="row">
+      <button class="new" id="rushRun">ラッシュ中（0.2秒ごとに破壊＋衝突音、6秒）</button>
+      <button class="new" id="rushFlood">ラッシュの終盤（1フレームに何枚も壊れる、4秒）</button>
+    </div>
+  </section>
+
   <script type="module" src="/src/sfx-lab.ts"></script>
 </body>
 </html>

@@ -12,6 +12,7 @@ import { mixColor } from './zone';
 export interface FxSettings {
   shake: boolean;
   flash: boolean;
+  shards: boolean;
 }
 
 interface Particle {
@@ -21,6 +22,16 @@ interface Particle {
   life: number;
   decay: number;
   g: number;
+}
+
+/** ガラスの破片（回りながら落ちる） */
+interface Shard {
+  s: Sprite;
+  vx: number;
+  vy: number;
+  vr: number;
+  life: number;
+  decay: number;
 }
 
 interface Ring {
@@ -36,6 +47,16 @@ interface Popup {
 }
 
 const MAX_PARTICLES = 700;
+/** ガラスの破片の上限（画面に同時に出る数） */
+const MAX_SHARDS = 220;
+/** 層1枚を壊したときの破片の数 */
+const SHARDS_PER_BREAK = 26;
+/**
+ * 破片を出せる量（短い間に何枚も壊れたときに、1枚あたりの破片を減らすため）。
+ * 1秒に SHARD_REFILL 個ずつ、SHARD_BUDGET 個まで戻る
+ */
+const SHARD_BUDGET = 90;
+const SHARD_REFILL = 70;
 const FONT = `Orbitron, ${bodyFont()}, sans-serif`;
 
 export class FieldRenderer {
@@ -51,6 +72,9 @@ export class FieldRenderer {
   private readonly fxBox = new Container();
   private particles: Particle[] = [];
   private rings: Ring[] = [];
+  private shards: Shard[] = [];
+  private shardBudget = SHARD_BUDGET;
+
   private popups: Popup[] = [];
   private readonly screenBox = new Container();
   private readonly flashG = new Graphics();
@@ -59,6 +83,7 @@ export class FieldRenderer {
   private readonly dotTex: Texture;
   private readonly ballTex: Texture;
   private readonly ringTex: Texture;
+  private readonly shardTex: Texture[];
 
   private camY = 0;
   private shake = 0;
@@ -72,6 +97,7 @@ export class FieldRenderer {
     this.dotTex = Texture.from(makeGlow(16, 0.35));
     this.ballTex = Texture.from(makeGlow(24, 0.22));
     this.ringTex = Texture.from(makeRing(128));
+    this.shardTex = [0, 1, 2, 3].map((k) => Texture.from(makeShard(k)));
     this.grid = new TilingSprite({ texture: Texture.from(makeGrid()), width: FIELD_W, height: FIELD_H });
     this.grid.alpha = 0.9;
     this.danger = new Sprite(Texture.from(makeVignette()));
@@ -239,11 +265,20 @@ export class FieldRenderer {
       this.spawn(x, y + LAYER_THICK / 2, (Math.random() - 0.5) * 200, -80 - Math.random() * 260,
         white ? 4 : 5, 420, white ? 0xffffff : this.accent, 1.2 + Math.random() * 0.8);
     }
+    this.breakGlass(y, big);
     this.ring(FIELD_W / 2, y + LAYER_THICK / 2, big ? 2.6 : 1.6);
     this.shake = Math.max(this.shake, big ? 12 : 6);
     this.flash = Math.max(this.flash, big ? 1 : 0.55);
     this.popup('BREACH!', FIELD_W / 2, y - 18, 18, 0.9, false);
     this.popup(`+${data}`, FIELD_W / 2, y + 44, 12, 0.9, false, 0x9fffd8);
+  }
+
+  /** DOPA RUSH が始まったとき */
+  onRushStart(): void {
+    this.flash = 1;
+    this.shake = Math.max(this.shake, 10);
+    this.popup('DOPA RUSH!', FIELD_W / 2, FIELD_H * 0.36, 30, 1.6, true, 0xffd23f);
+    this.popup('BACKDOOR OPEN', FIELD_W / 2, FIELD_H * 0.36 + 36, 13, 1.6, true, 0xfff2b3);
   }
 
   onClear(bonus: string): void {
@@ -287,6 +322,44 @@ export class FieldRenderer {
     p.g = g;
     p.life = 1;
     p.decay = 1 / life;
+  }
+
+  /**
+   * ガラスの破片を飛び散らせる。数は SHARDS_PER_BREAK まで。短い間に何枚も壊れたら減らす（shardBudget）。
+   * 画面に同時に出る数は MAX_SHARDS まで（超えたら一番古いものを使い回す）
+   */
+  private breakGlass(y: number, big: boolean): void {
+    if (!this.settings().shards) return;
+    const n = Math.min(Math.floor(this.shardBudget), big ? SHARDS_PER_BREAK * 2 : SHARDS_PER_BREAK);
+    this.shardBudget -= n;
+    const color = mixColor(this.accent, 0xffffff, 0.55);
+    for (let i = 0; i < n; i++) {
+      let p: Shard | undefined;
+      if (this.shards.length < MAX_SHARDS) {
+        const s = new Sprite(this.shardTex[i % this.shardTex.length]);
+        s.anchor.set(0.5);
+        this.fxBox.addChild(s);
+        p = { s, vx: 0, vy: 0, vr: 0, life: 0, decay: 1 };
+        this.shards.push(p);
+      } else {
+        p = this.shards.reduce((m, q) => (q.life < m.life ? q : m));
+      }
+      const x = ((i + Math.random()) / n) * FIELD_W;
+      const size = 6 + Math.random() * (big ? 16 : 11);
+      p.s.texture = this.shardTex[Math.floor(Math.random() * this.shardTex.length)];
+      p.s.visible = true;
+      p.s.position.set(x, y + Math.random() * LAYER_THICK);
+      p.s.width = size;
+      p.s.height = size * (0.6 + Math.random() * 0.8);
+      p.s.rotation = Math.random() * Math.PI * 2;
+      p.s.tint = Math.random() < 0.35 ? 0xffffff : color;
+      // 中央から外へ、上へはじけてから落ちる
+      p.vx = (x - FIELD_W / 2) * (0.6 + Math.random()) + (Math.random() - 0.5) * 160;
+      p.vy = -60 - Math.random() * (big ? 320 : 220);
+      p.vr = (Math.random() - 0.5) * 18;
+      p.life = 1;
+      p.decay = 1 / (0.9 + Math.random() * 0.7);
+    }
   }
 
   private ring(x: number, y: number, scale: number): void {
@@ -333,6 +406,19 @@ export class FieldRenderer {
   }
 
   private updateFx(dt: number): void {
+    this.shardBudget = Math.min(SHARD_BUDGET, this.shardBudget + SHARD_REFILL * dt);
+    for (const p of this.shards) {
+      if (p.life <= 0) continue;
+      p.vy += 900 * dt;
+      p.vx *= Math.pow(0.35, dt);
+      p.s.x += p.vx * dt;
+      p.s.y += p.vy * dt;
+      p.s.rotation += p.vr * dt;
+      p.life -= p.decay * dt;
+      // ガラスのきらめき（回転に合わせて明るさが揺れる）
+      p.s.alpha = Math.max(0, Math.min(1, p.life * 1.6)) * (0.55 + 0.45 * Math.abs(Math.sin(p.s.rotation * 2)));
+      if (p.life <= 0) p.s.visible = false;
+    }
     for (const p of this.particles) {
       if (p.life <= 0) continue;
       p.vy += p.g * dt;
@@ -414,6 +500,32 @@ function makeGrid(): HTMLCanvasElement {
   ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.25)';
   ctx.fillRect(0, 0, 2, 2);
+  return c;
+}
+
+/** ガラスの破片（白い不規則な三角形。縁を明るくする）。k で形を変える */
+function makeShard(k: number): HTMLCanvasElement {
+  const [c, ctx] = canvas(32, 32);
+  const shapes = [
+    [[3, 28], [16, 2], [29, 24]],
+    [[2, 10], [30, 4], [14, 30]],
+    [[6, 2], [28, 14], [4, 26], [12, 16]],
+    [[2, 30], [10, 4], [30, 18]],
+  ];
+  const pts = shapes[k % shapes.length];
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (const [x, y] of pts.slice(1)) ctx.lineTo(x, y);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(0, 0, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,0.85)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.35)');
+  g.addColorStop(1, 'rgba(255,255,255,0.7)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,1)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   return c;
 }
 

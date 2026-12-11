@@ -190,6 +190,21 @@ export class StageSim {
     this.shared = this.hitGain.mul(stats.startSharedHits);
   }
 
+  /**
+   * DOPA RUSH が始まったとき: すべてのボールを今の層のすぐ上へ移し、層へ向かって落とす（裏口から入り込む）
+   */
+  warpToCurrent(): void {
+    const idx = Math.min(this.cur, this.layers.length - 1);
+    const top = this.layers[idx].y;
+    const fall = (4 * BOUNCE_HEIGHT / BOUNCE_PERIOD) * this.stats.speed;
+    for (const b of this.balls) {
+      b.x = FIELD_W * (0.08 + 0.84 * this.rand());
+      b.y = top - BALL_R - 10 - this.rand() * 60;
+      b.vx = (this.rand() - 0.5) * 200;
+      b.vy = fall * (0.8 + 0.2 * this.rand());
+    }
+  }
+
   /** 衝突ごとの威力上昇（ミッションで固定されることがある） */
   get hitGain(): Decimal {
     const fixed = this.gimmick?.fixedHitGain;

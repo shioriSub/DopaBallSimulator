@@ -536,3 +536,144 @@ export function playHit(o: SynthOut, count: number, progress: number, density = 
 
   release(o, voice, end);
 }
+
+/**
+ * 結晶の鐘の1音（DOPA RUSH の音で共通）。層の破壊の「鳴り」と同じ組み立て:
+ * 少し上から滑り込むサイン波の本体、ずらした三角波、オクターブ上、倍音からずれた高い部分音（2.76倍・5.4倍）。
+ * 戻り値は鳴り終わる時刻
+ */
+function bell(o: SynthOut, out: AudioNode, t: number, hz: number, level: number, decay: number): number {
+  const end = partial(o, out, t, { type: 'sine', hz, level, decay, pitchFrom: 1.02, glide: 0.02, detuneCents: -5 + (Math.random() - 0.5) * 6 });
+  partial(o, out, t, { type: 'triangle', hz, level: level * 0.45, decay: decay * 0.7, detuneCents: 6 });
+  partial(o, out, t, { type: 'sine', hz: hz * 2, level: level * 0.3, decay: decay * 0.45, detuneCents: 3 });
+  partial(o, out, t, { type: 'sine', hz: hz * 2.76, level: level * 0.22, decay: decay * 0.3 });
+  partial(o, out, t, { type: 'sine', hz: hz * 5.4, level: level * 0.1, decay: decay * 0.15 });
+  return end;
+}
+
+/** 帯域を上へ（または下へ）動かしながら鳴らすノイズ（扉が開く「ふわっ」とした空気） */
+function sweep(o: SynthOut, out: AudioNode, t: number, opts: { from: number; to: number; length: number; level: number; q: number }): number {
+  const { ctx } = o;
+  const src = ctx.createBufferSource();
+  src.buffer = o.noise;
+  src.loop = true;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = opts.q;
+  bp.frequency.setValueAtTime(opts.from, t);
+  bp.frequency.exponentialRampToValueAtTime(opts.to, t + opts.length);
+  const g = ctx.createGain();
+  const tau = 0.06;
+  g.gain.setValueAtTime(0, t);
+  // ゆっくりふくらみ、最後に素早く消える
+  g.gain.linearRampToValueAtTime(opts.level, t + opts.length * 0.85);
+  g.gain.setTargetAtTime(0, t + opts.length * 0.85, tau);
+  src.connect(bp).connect(g).connect(out);
+  const end = t + opts.length * 0.85 + tau * TAIL_TAUS;
+  src.start(t, Math.random() * 0.4);
+  src.stop(end);
+  return end;
+}
+
+/**
+ * DOPA RUSH の連鎖の音程（D メジャーペンタトニック。1オクターブ上から始める）。
+ * 最初の11回は1段ずつ上り、そのあとは高いところの4音（F#・A・B・D）をくり返して、高揚したまま保つ
+ */
+export function rushStep(combo: number): number {
+  const s = Math.max(0, combo - 1);
+  const idx = s < PENTA.length ? s : PENTA.length - 4 + ((s - PENTA.length) % 4);
+  return PENTA[idx] + 12;
+}
+
+/**
+ * DOPA RUSH の連鎖音（重要度 0〜1。層の破壊の音に重ねる）。
+ * 層の破壊の「鳴り」と同じ結晶の鐘を1オクターブ上で短く鳴らし、5度上の小さな鐘と、上へ昇るきらめきの粒を足す。
+ * - 連鎖が増えるほど音階を上り、音色も少し明るくなる
+ * - audio.ts で 0.07 秒ごとに1回へまとめて鳴らす（1フレームに何枚壊れても、鳴るのは最新の連鎖の1回だけ）
+ * - density（鳴る頻度 0〜1）が高いほど、余韻・残響・音量を控えめにする（終盤の連続で濁らない・大きくなりすぎない）
+ */
+export function playRushNote(o: SynthOut, combo: number, density = 0, at?: number): void {
+  const { ctx } = o;
+  const t = at ?? ctx.currentTime + 0.005;
+  const d = Math.max(0, Math.min(1, density));
+  const tail = 1 - 0.5 * d;
+  const hz = noteHz(rushStep(combo));
+  const lift = Math.min(1, combo / 30);
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = vary(3800 + 2200 * lift, 0.06);
+  lp.Q.value = 0.3;
+  const out = ctx.createGain();
+  // 層の破壊の音より一段下（破壊の音に重なって鳴るため）
+  out.gain.value = vary(0.24 * (1 - 0.45 * d), 0.05);
+  lp.connect(out);
+  out.connect(o.fx);
+  const send = ctx.createGain();
+  send.gain.value = 0.4 * (1 - 0.7 * d);
+  out.connect(send).connect(o.verb);
+
+  const decay = vary(0.22, 0.08) * tail;
+  let end = bell(o, lp, t, hz, 0.55, decay);
+  // 5度上の小さな鐘（少し遅れて）
+  end = Math.max(end, bell(o, lp, t + vary(0.035, 0.15), hz * 1.5, 0.22, decay * 0.7));
+  // きらめきの粒: 低い帯域から高い帯域へ昇る（破壊の破片の粒は逆に下りる）
+  const n = 3 + Math.round(2 * lift);
+  for (let i = 0; i < n; i++) {
+    const gt = t + 0.006 + i * 0.018 * tail + Math.random() * 0.006;
+    grain(o, lp, gt, { hz: vary(2800 + (2600 * i) / n, 0.12), q: 5, level: vary(0.3 * (1 - 0.4 * d), 0.15), length: vary(0.02, 0.15) });
+  }
+  release(o, out, end);
+}
+
+/**
+ * バックドアの音（重要度 1〜2）。
+ * - 現れたとき（open=false）: 「ここにあるよ」と呼ぶ、控えめな3音（D・A・D）の結晶の鐘と、少し昇る空気のノイズ
+ * - 押したとき（open=true）: 衝突音を下げ、ノイズが高い帯域へ駆け上がる中をペンタトニックのアルペジオが昇り、
+ *   最後に低い衝撃と和音（D・A・D・F#）が開く。クリアに次ぐ大きさ
+ */
+export function playBackdoor(o: SynthOut, open: boolean, at?: number): void {
+  const { ctx } = o;
+  const t = at ?? ctx.currentTime + 0.005;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = vary(open ? 6500 : 5000, 0.05);
+  lp.Q.value = 0.3;
+  const out = ctx.createGain();
+  out.gain.value = vary(open ? 0.5 : 0.2, 0.04);
+  lp.connect(out);
+  out.connect(o.fx);
+  const send = ctx.createGain();
+  send.gain.value = open ? 0.55 : 0.45;
+  out.connect(send).connect(o.verb);
+
+  let end = t;
+  if (!open) {
+    duckHits(o, 0.25, 0.3, t);
+    [12, 19, 24].forEach((semi, i) => {
+      const nt = t + i * vary(0.09, 0.08);
+      end = Math.max(end, bell(o, lp, nt, noteHz(semi), 0.5 - i * 0.06, vary(0.45, 0.08)));
+    });
+    end = Math.max(end, sweep(o, lp, t, { from: vary(1200, 0.1), to: vary(3600, 0.1), length: 0.3, level: vary(0.14, 0.1), q: 3 }));
+  } else {
+    duckHits(o, 0.55, 0.6, t);
+    // 駆け上がるアルペジオ（だんだん短い間隔に）
+    const notes = [0, 4, 7, 9, 12, 16, 19, 21];
+    let nt = t;
+    notes.forEach((semi, i) => {
+      end = Math.max(end, bell(o, lp, nt, noteHz(semi + 12), 0.34 + i * 0.015, vary(0.18, 0.08)));
+      nt += vary(0.042 - i * 0.002, 0.06);
+    });
+    end = Math.max(end, sweep(o, lp, t, { from: vary(700, 0.1), to: vary(7000, 0.1), length: nt - t + 0.02, level: vary(0.22, 0.1), q: 2.2 }));
+    // 頂点: 低い衝撃と、開く和音
+    playImpact(o, 0.7, nt);
+    [12, 19, 24, 28].forEach((semi, i) => {
+      end = Math.max(end, bell(o, lp, nt + i * 0.025, noteHz(semi), 0.42 - i * 0.05, vary(0.9, 0.06)));
+    });
+    // 和音のまわりに散る粒
+    for (let i = 0; i < 8; i++) {
+      grain(o, lp, nt + 0.01 + i * 0.03 + Math.random() * 0.01, { hz: vary(5200 - 380 * i, 0.12), q: 4, level: vary(0.36 * (1 - i / 10), 0.15), length: vary(0.028, 0.15) });
+    }
+  }
+  release(o, out, end);
+}

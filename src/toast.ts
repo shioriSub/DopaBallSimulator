@@ -19,8 +19,8 @@ export interface ToastOptions {
 
 const AUTO_HIDE_MS = 4000;
 
-/** 実績の通知（オプションで「実績以外の通知」をオフにしても出す） */
-export const ACHIEVEMENT_KINDS = new Set(['ACHIEVEMENT UNLOCKED', 'ROW COMPLETE']);
+/** 実績の通知と、セーブの知らせ（オプションで「実績以外の通知」をオフにしても出す） */
+export const ACHIEVEMENT_KINDS = new Set(['ACHIEVEMENT UNLOCKED', 'ROW COMPLETE', 'SAVE']);
 
 /** 出すかどうかを決める（オプションの設定を見る） */
 let allow: (kind: string) => boolean = () => true;

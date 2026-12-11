@@ -428,4 +428,25 @@ export default {
     '계좌, 기록, 이름. 사람이 사회에서 살아가기 위한 정보. 그것이 고쳐 쓰였을 때 사회는 멈추었다.',
     '账户、记录、姓名。人们在社会中生存所需的信息。当它们被改写时，社会便停止了。',
   ],
+  'バックドア': ['Backdoor', '백도어', '后门'],
+  '約15分に一度、通常のステージで20秒だけ現れる扉。押すと DOPA RUSH が始まる（通常ミッションでは現れない）。': [
+    'A door that appears for 20 seconds on a normal stage about once every 15 minutes. Press it to start DOPA RUSH (it never appears in normal missions).',
+    '약 15분에 한 번, 일반 스테이지에 20초 동안만 나타나는 문. 누르면 DOPA RUSH가 시작된다 (일반 미션에서는 나타나지 않는다).',
+    '大约每15分钟在普通关卡出现20秒的门。按下后开始 DOPA RUSH（普通任务中不会出现）。',
+  ],
+  '管理者の見落としで、防御の裏口が一瞬だけ開いたもの。': [
+    'A back entrance in the defenses, left open for a moment by an administrator\'s oversight.',
+    '관리자의 실수로 방어의 뒷문이 잠깐 열린 것.',
+    '由于管理员的疏忽，防御的后门短暂地打开了。',
+  ],
+  '30秒間、ボールの威力が10倍・速さが2倍になり、逆探知が止まる。ボールは今の層のすぐ上から入り込む。': [
+    'For 30 seconds, ball power is ×10, ball speed is ×2 and the trace stops. Balls slip in right above the current layer.',
+    '30초 동안 공의 위력이 10배, 속도가 2배가 되고 역추적이 멈춘다. 공은 현재 층 바로 위에서 들어온다.',
+    '30秒内，球的威力×10、速度×2，反追踪停止。球会从当前层的正上方涌入。',
+  ],
+  '開いた裏口から、DOPA が深い層へなだれ込む。': [
+    'DOPA floods into the deep layers through the open back door.',
+    '열린 뒷문으로 DOPA가 깊은 층으로 쏟아져 들어간다.',
+    'DOPA 从打开的后门涌向深层。',
+  ],
 } satisfies Dict;

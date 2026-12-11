@@ -8,6 +8,7 @@ import { newMissionState, type MissionState } from './missions';
 import { newPrestigeState, type PrestigeState } from './prestige';
 import { mergeSingularity, newSingularityState, type SingularityState } from './singularity';
 import { emptyLevels, type Levels } from './upgrades';
+import { decodeSave, encodeSave, isEncoded, type DecodeError } from './savecode';
 
 /** 数値の調整で古いセーブと釣り合わなくなったため v2 に切り替えた（v1 は読み込まない） */
 const KEY = 'dopaball.save.v2';
@@ -18,6 +19,8 @@ export interface Settings {
   volume: number;
   shake: boolean;
   flash: boolean;
+  /** 層を壊したときのガラスの破片 */
+  shards: boolean;
   /** 実績以外の通知（アドオンの入手・合成・ミッションクリアなど）を出すか */
   otherToasts: boolean;
   /** 実績 BACKLOG の報酬（10分ごとに通常ミッションを自動でクリア）を使うか */
@@ -91,6 +94,8 @@ export interface SaveData {
   tabGlow: string[];
   /** 辞典に載った用語の id（一度載ったら消えない） */
   glossary: string[];
+  /** バックドアと DOPA RUSH（rush.ts）。プレステージ・シンギュラリティでもリセットしない */
+  rush: { wait: number; count: number };
 }
 
 export interface AddonState {
@@ -125,7 +130,7 @@ export function newSave(): SaveData {
     depth: 1,
     maxDepth: 1,
     levels: emptyLevels(),
-    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, otherToasts: true, backlogAuto: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
+    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, shards: true, otherToasts: true, backlogAuto: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
     stats: { totalData: ZERO, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0, bestKeyGain: 0, autopilot: false, smNodes: 0, smMissionClears: 0, bestPlusRarity: -1, quarantineOverflow: 0, smRunClears: 0, entropyPowerLog: 0 },
     achievements: [],
     addons: newAddonState(),
@@ -137,14 +142,49 @@ export function newSave(): SaveData {
     story: { prestige: false, singularity: false },
     tabGlow: [],
     glossary: [],
+    rush: { wait: 900, count: 0 },
   };
 }
 
+/** 読み込めなかったセーブ（署名が合わないなど）は、消さずにここへ移しておく */
+const BROKEN_KEY = `${KEY}.broken`;
+/** 読み込んだときに起きた問題（main.ts で通知する） */
+export let loadProblem: DecodeError | null = null;
+/** 読み込みの直前など、これ以上セーブを書かないとき */
+let frozen = false;
+
+/**
+ * localStorage のセーブを読み込む。
+ * 保存の形は savecode.ts（DOPA1.…）。前の版の JSON のままのセーブも読み、次に保存するときに新しい形にする。
+ */
 export function loadSave(): SaveData {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch {
+    return newSave();
+  }
+  if (!raw) return newSave();
+  if (!isEncoded(raw)) return parseSave(raw);
+  const r = decodeSave(raw);
+  if ('json' in r) return parseSave(r.json);
+  // 署名が合わない・壊れている: 最初から始めるが、元の文字列は別の場所に残しておく
+  loadProblem = r.error;
+  try {
+    localStorage.setItem(BROKEN_KEY, raw);
+  } catch {
+    // 何もしない
+  }
+  return newSave();
+}
+
+/**
+ * セーブの JSON を読む。足りない項目は新しいセーブの値で埋めるので、
+ * あとの版で項目が増えても、古いセーブ（書き出した文字列も）はそのまま読める
+ */
+function parseSave(raw: string): SaveData {
   const base = newSave();
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     const save: SaveData = {
       ...base,
@@ -157,6 +197,7 @@ export function loadSave(): SaveData {
       story: { ...base.story, ...(parsed.story ?? {}) },
       tabGlow: Array.isArray(parsed.tabGlow) ? parsed.tabGlow : [],
       glossary: Array.isArray(parsed.glossary) ? parsed.glossary : [],
+      rush: { ...base.rush, ...(parsed.rush ?? {}) },
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
       addons: migrateAddons({ ...base.addons, ...(parsed.addons ?? {}) }, parsed.addons?.valuesVersion ?? 1),
       missions: {
@@ -204,9 +245,10 @@ function migrateAddons(st: AddonState, from: number): AddonState {
 }
 
 export function writeSave(save: SaveData): void {
+  if (frozen) return;
   save.sing.lastSeen = Date.now();
   try {
-    localStorage.setItem(KEY, JSON.stringify(save));
+    localStorage.setItem(KEY, encodeSave(JSON.stringify(save)));
   } catch {
     // 保存できなくてもゲームは続ける
   }
@@ -218,4 +260,28 @@ export function clearSave(): void {
   } catch {
     // 何もしない
   }
+}
+
+/** 書き出し: 今のセーブを文字列にする（保存してから） */
+export function exportSave(save: SaveData): string {
+  writeSave(save);
+  return encodeSave(JSON.stringify(save));
+}
+
+/**
+ * 読み込み: 文字列を確かめて localStorage に入れる。成功したら、呼んだ側でページを読み込み直す。
+ * そのあとは今のセーブで上書きしないように、保存を止める
+ */
+export function importSave(text: string): DecodeError | null {
+  const r = decodeSave(text);
+  if ('error' in r) return r.error;
+  const parsed = JSON.parse(r.json) as Partial<SaveData> | null;
+  if (!parsed || typeof parsed !== 'object' || typeof parsed.depth !== 'number' || !parsed.levels) return 'broken';
+  try {
+    localStorage.setItem(KEY, text.trim());
+  } catch {
+    return 'broken';
+  }
+  frozen = true;
+  return null;
 }

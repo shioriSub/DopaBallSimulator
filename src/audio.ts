@@ -5,7 +5,7 @@
  * - クリア・コイン・購入・警報の音は lumina-sfx で作った WAV を使う（層の破壊の WAV は、戻せるように読み込みだけ残す）
  * ブラウザの制限により、最初のタップ（クリック）の後から鳴らせる。
  */
-import { createMaster, createSynthOut, HitDensity, playBreak, playFail, playHit, playImpact, type SynthOut } from './sfx-synth';
+import { createMaster, createSynthOut, HitDensity, playBackdoor, playBreak, playFail, playHit, playImpact, playRushNote, type SynthOut } from './sfx-synth';
 
 type SampleName = 'breach' | 'clear' | 'alarm' | 'coin' | 'buy';
 
@@ -19,6 +19,8 @@ const SAMPLES: Record<SampleName, string> = {
 
 /** 衝突音を鳴らす最短の間隔（秒）。大量のボールでも音が飽和しないようにまとめる */
 const HIT_INTERVAL = 0.045;
+/** DOPA RUSH の連鎖音を鳴らす最短の間隔（秒）。1フレームに何枚壊れても、まとめて1回にする */
+const RUSH_INTERVAL = 0.07;
 
 export class Sfx {
   private ctx: AudioContext | null = null;
@@ -28,6 +30,9 @@ export class Sfx {
   private alarmSrc: AudioBufferSourceNode | null = null;
   private alarmGain: GainNode | null = null;
   private pendingHits = 0;
+  private pendingRush = 0;
+  private sinceRush = 0;
+  private readonly rushDensity = new HitDensity();
   private pendingPitch = 0;
   private sinceHit = 0;
   private density = new HitDensity();
@@ -80,6 +85,15 @@ export class Sfx {
   }
 
   update(dt: number): void {
+    // DOPA RUSH の連鎖音: ためておいた最新の連鎖の数で、RUSH_INTERVAL ごとに1回だけ鳴らす
+    this.sinceRush += dt;
+    if (this.pendingRush > 0 && this.sinceRush >= RUSH_INTERVAL) {
+      if (this.synth && this.ctx && this.volume > 0.001) {
+        playRushNote(this.synth, this.pendingRush, this.rushDensity.next(this.ctx.currentTime));
+      }
+      this.pendingRush = 0;
+      this.sinceRush = 0;
+    }
     this.sinceHit += dt;
     if (this.pendingHits > 0 && this.sinceHit >= HIT_INTERVAL) {
       // 衝突音。層が削れるほど音程が上がる（連鎖の高揚感）。
@@ -113,6 +127,16 @@ export class Sfx {
 
   fail(): void {
     if (this.synth) playFail(this.synth);
+  }
+
+  /** DOPA RUSH 中に層を壊したとき（連鎖が増えるほど高く） */
+  rushNote(combo: number): void {
+    this.pendingRush = Math.max(this.pendingRush, combo);
+  }
+
+  /** バックドアが現れた（open=false）・押した（open=true） */
+  backdoor(open: boolean): void {
+    if (this.synth && this.volume > 0.001) playBackdoor(this.synth, open);
   }
 
   buy(): void {

@@ -12,6 +12,7 @@ import { pfx } from './pfx';
 import { COMPRESS_MAX_LEVEL, PMISSION_BY_ID, pmCleared, prestigeMults } from './prestige';
 import type { Mods } from './mods';
 import type { SaveData } from './save';
+import { showToast } from './toast';
 import type { StageSim } from './sim';
 import { AddonPanel } from './ui-addons';
 import { renderCodex } from './ui-codex';
@@ -31,6 +32,10 @@ export interface UiHandlers extends MissionHandlers, PrestigeHandlers, Singulari
   settingsChanged(): void;
   addonsChanged(): void;
   resetSave(): void;
+  /** セーブの書き出し（文字列を返す） */
+  exportSave(): string;
+  /** セーブの読み込み。成功したらページを読み込み直す。失敗したら理由の文を返す */
+  importSave(text: string): string | null;
   /** 言語を切り替える（保存してページを読み込み直す） */
   changeLanguage(lang: Lang): void;
 }
@@ -554,6 +559,7 @@ export class Ui {
     toggle(tr('自動で次のステージへ'), tr('オフにすると同じ深度をくり返して稼げます'), () => s.autoAdvance, (v) => (s.autoAdvance = v));
     toggle(tr('画面の揺れ'), tr('破壊やクリアのときに画面を揺らします'), () => s.shake, (v) => (s.shake = v));
     toggle(tr('画面の光'), tr('破壊やクリアのときに画面を光らせます'), () => s.flash, (v) => (s.flash = v));
+    toggle(tr('ガラスの破片'), tr('ファイアウォールを壊したときに破片を飛び散らせます'), () => s.shards, (v) => (s.shards = v));
     toggle(tr('実績以外の通知'), tr('アドオンの入手・合成・ミッションクリアなどの通知を出します（実績の通知はいつも出ます）'), () => s.otherToasts, (v) => (s.otherToasts = v));
     if (hasAch(this.save, ACH.backlog)) {
       toggle(tr('BACKLOG の自動クリア'), tr('10分ごとに、一番上の未クリアの通常ミッションをクリアした状態にします（オフの間はタイマーも止まります）'), () => s.backlogAuto, (v) => (s.backlogAuto = v));
@@ -587,6 +593,44 @@ export class Ui {
         toggle(label, note, () => s[key] as boolean, (v) => ((s[key] as boolean) = v));
       }
     }
+
+    // セーブの書き出し・読み込み（別のブラウザや端末へ持っていくため）
+    const ioHead = document.createElement('div');
+    ioHead.className = 'addon-label';
+    ioHead.textContent = tr('セーブデータ');
+    this.panel.appendChild(ioHead);
+    const exp = document.createElement('div');
+    exp.className = 'option save-io';
+    exp.innerHTML = `<div class="save-io-row"><div>${tr('書き出し')}<small>${tr('今のセーブを文字列にします。コピーして保管しておくと、別のブラウザや端末で読み込めます')}</small></div>
+      <button class="mini-btn" data-io="export">${tr('書き出す')}</button></div>
+      <textarea class="save-code" readonly hidden spellcheck="false" aria-label="${tr('書き出したセーブ')}"></textarea>`;
+    const expBtn = exp.querySelector<HTMLButtonElement>('[data-io="export"]')!;
+    const expArea = exp.querySelector<HTMLTextAreaElement>('textarea')!;
+    expBtn.addEventListener('click', () => {
+      expArea.value = this.h.exportSave();
+      expArea.hidden = false;
+      expArea.select();
+      const done = () => { expBtn.textContent = tr('コピーしました'); };
+      navigator.clipboard?.writeText(expArea.value).then(done, () => { expBtn.textContent = tr('書き出す'); });
+    });
+    this.panel.appendChild(exp);
+    const imp = document.createElement('div');
+    imp.className = 'option save-io';
+    imp.innerHTML = `<div class="save-io-row"><div>${tr('読み込み')}<small>${tr('書き出した文字列を貼り付けて読み込みます。今のセーブは上書きされます')}</small></div>
+      <button class="mini-btn" data-io="import">${tr('読み込む')}</button></div>
+      <textarea class="save-code" spellcheck="false" placeholder="DOPA1.…" aria-label="${tr('読み込むセーブ')}"></textarea>`;
+    const impArea = imp.querySelector<HTMLTextAreaElement>('textarea')!;
+    imp.querySelector<HTMLButtonElement>('[data-io="import"]')!.addEventListener('click', () => {
+      const text = impArea.value.trim();
+      if (!text) {
+        showToast({ kind: 'SAVE', title: tr('読み込む文字列を貼り付けてください'), color: '#ff8fa3' });
+        return;
+      }
+      if (!confirm(tr('今のセーブを上書きして読み込みますか？この操作は元に戻せません。'))) return;
+      const err = this.h.importSave(text);
+      if (err) showToast({ kind: 'SAVE', title: err, color: '#ff8fa3' });
+    });
+    this.panel.appendChild(imp);
 
     const reset = document.createElement('div');
     reset.className = 'option';

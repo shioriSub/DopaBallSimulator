@@ -2,7 +2,7 @@
  * 効果音の試聴ページ（開発用。sfx-lab.html。公開版のビルドには含まれない）。
  * 新しい合成音（sfx-synth.ts）と、今ゲームで鳴っている音を聞き比べる。
  */
-import { createMaster, createSynthOut, duckHits, HitDensity, playBreak, playFail, playHit, playImpact, type SynthOut } from './sfx-synth';
+import { createMaster, createSynthOut, duckHits, HitDensity, playBackdoor, playBreak, playFail, playHit, playImpact, playRushNote, type SynthOut } from './sfx-synth';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -246,3 +246,52 @@ $('clOld').addEventListener('click', () => {
   void wav('coin', 0.6, 1.25, 0.25);
   oldSub(0.7);
 });
+
+// ---------- 5. DOPA RUSH ----------
+const rushCombo = () => Number($<HTMLInputElement>('rushCombo').value);
+$<HTMLInputElement>('rushCombo').addEventListener('input', () => ($('rushComboOut').textContent = String(rushCombo())));
+$('bdShow').addEventListener('click', () => playBackdoor(ensure().out, false));
+$('bdOpen').addEventListener('click', () => playBackdoor(ensure().out, true));
+
+// ゲーム（audio.ts）と同じく、連鎖音は 0.07 秒ごとに最新の連鎖の数で1回だけ鳴らす
+const rushDensity = new HitDensity();
+let rushPending = 0;
+let rushLast = 0;
+function queueRush(combo: number): void {
+  rushPending = Math.max(rushPending, combo);
+  const { ctx, out } = ensure();
+  if (ctx.currentTime - rushLast < 0.07) return;
+  playRushNote(out, rushPending, rushDensity.next(ctx.currentTime));
+  rushPending = 0;
+  rushLast = ctx.currentTime;
+}
+$('rushOne').addEventListener('click', () => {
+  const { ctx, out } = ensure();
+  playRushNote(out, rushCombo(), rushDensity.next(ctx.currentTime));
+});
+
+/** 層を breakMs ごとに perBreak 枚ずつ壊し、そのあいだ衝突音も鳴らす */
+function runRush(seconds: number, breakMs: number, perBreak: number): void {
+  ensure();
+  const id = ++running;
+  const start = performance.now();
+  let combo = 0;
+  const hit = () => {
+    if (id !== running || performance.now() - start > seconds * 1000) return;
+    newHit(1000, Math.random());
+    setTimeout(hit, 45);
+  };
+  const brk = () => {
+    if (id !== running || performance.now() - start > seconds * 1000) return;
+    for (let k = 0; k < perBreak; k++) {
+      combo++;
+      newBreach(combo % 18, false);
+      queueRush(combo);
+    }
+    setTimeout(brk, breakMs);
+  };
+  playBackdoor(ensure().out, true);
+  setTimeout(() => { hit(); brk(); }, 500);
+}
+$('rushRun').addEventListener('click', () => runRush(6, 200, 1));
+$('rushFlood').addEventListener('click', () => runRush(4, 33, 3));

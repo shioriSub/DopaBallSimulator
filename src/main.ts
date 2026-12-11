@@ -30,7 +30,9 @@ import {
 } from './config';
 import { formatBytes } from './format';
 import { FieldRenderer } from './render';
-import { clearSave, loadSave, newSave, writeSave } from './save';
+import { applyRush, RushClock, rushUnlocked } from './rush';
+import { RushView } from './ui-rush';
+import { clearSave, exportSave, importSave, loadProblem, loadSave, newSave, writeSave } from './save';
 import { hpRatio, StageSim } from './sim';
 import { costAt, isLocked, isMaxed, quote, UPGRADE_BY_ID, UPGRADES } from './upgrades';
 import { Ui } from './ui';
@@ -55,6 +57,13 @@ const sfx = new Sfx();
 sfx.setVolume(save.settings.volume);
 // オプション「実績以外の通知」がオフなら、実績の通知だけ出す
 setToastFilter((kind) => save.settings.otherToasts || ACHIEVEMENT_KINDS.has(kind));
+// 保存されていたセーブが読み込めなかった（書き換えられているなど）
+if (loadProblem) {
+  showToast({
+    kind: 'SAVE', title: tr('セーブデータを読み込めませんでした'),
+    body: tr('壊れているか、書き換えられているため、最初から始めます'), sticky: true, color: '#ff8fa3',
+  });
+}
 
 const app = new Application();
 await app.init({
@@ -90,6 +99,58 @@ fitField();
 let sim: StageSim;
 let started = false;
 let endTimer = 0;
+
+// ---------- バックドアと DOPA RUSH（rush.ts） ----------
+const rush = new RushClock(() => save.rush);
+/** ラッシュ中の記録（まとめに出す） */
+let rushCombo = 0;
+let rushStages = 0;
+let rushData0 = new Decimal(0);
+/** ラッシュの効果がかかっているか（通常ミッションのステージにはかからない） */
+const rushActive = () => rush.rushing && !save.missions.active;
+const rushView = new RushView(fieldEl, openRush);
+
+/** バックドアを押した: 30秒の DOPA RUSH を始める */
+function openRush(): void {
+  if (!rush.open()) return;
+  rushCombo = 0;
+  rushStages = 0;
+  rushData0 = save.stats.totalData;
+  addTerm(save, 'dopaRush');
+  rushView.startRush();
+  sfx.backdoor(true);
+  renderer.onRushStart();
+  sim.stats = stageStats();
+  // ボールは裏口から、今の層のすぐ上へなだれ込む
+  if (rushActive() && sim.state === 'running') sim.warpToCurrent();
+  writeSave(save);
+}
+
+/** バックドアとラッシュの時間を進める（ticker から毎フレーム） */
+function tickRush(dt: number): void {
+  if (!rushUnlocked(save)) return;
+  const was = rush.phase;
+  const now = rush.tick(dt, !save.missions.active);
+  if (now === 'backdoor') {
+    rushView.showBackdoor();
+    sfx.backdoor(false);
+  } else if (now === 'idle') {
+    if (was === 'rush') {
+      sim.stats = stageStats();
+      rushView.endRush(rushStages, rushCombo, formatBytes(Decimal.max(0, save.stats.totalData.sub(rushData0))));
+      writeSave(save);
+    } else {
+      rushView.hideBackdoor();
+    }
+  }
+  if (rush.rushing) rushView.setTime(rush.left);
+}
+
+/** 今のステージにかける能力値（ラッシュ中なら威力・速度・逆探知・クリア演出を変える） */
+function stageStats() {
+  const st = currentStats(save);
+  return rushActive() ? applyRush(st) : st;
+}
 let slowmo = 0;
 let acc = 0;
 /** クリアしたあとに進む深度（QUINCENTENNIAL で10進む） */
@@ -104,7 +165,7 @@ function startStage(): void {
   const ballCap = Math.min(BALL_CAP, pfx.ballCap);
   // プレステージミッションの弱体化のうち、ステージにかかるもの（通常ミッションのステージには、かからない）
   const extra = { gimmick: pfx.stageGimmick, hpDepthAdd: pfx.hpDepthAdd, smHpDepth: pfx.smHpDepth, quarantine: pfx.quarantine, ballVanish: pfx.ballVanish, tracePerHit: pfx.tracePerHit };
-  sim = new StageSim(save.depth, currentStats(save), ballCap, Date.now(), m ? missionStage(m.id, m.diff) : null, extra);
+  sim = new StageSim(save.depth, stageStats(), ballCap, Date.now(), m ? missionStage(m.id, m.diff) : null, extra);
   renderer.reset(sim);
   const accent = zoneColor(save.depth);
   renderer.setAccent(accent);
@@ -122,7 +183,7 @@ const ui = new Ui(save, {
     save.data = Decimal.max(0, save.data.sub(q.cost));
     save.levels[id] += q.count;
     // 威力や速度は今のステージからすぐに反映する（初期ボール数は次のステージから）
-    sim.stats = currentStats(save);
+    sim.stats = stageStats();
     sfx.buy();
     writeSave(save);
     return true;
@@ -143,7 +204,7 @@ const ui = new Ui(save, {
   addonsChanged() {
     runAutoMerge();
     // 威力などはすぐに反映する（初期ボール数は次のステージから）
-    sim.stats = currentStats(save);
+    sim.stats = stageStats();
     writeSave(save);
   },
   startMission(id: MissionId, diff: number) {
@@ -167,7 +228,7 @@ const ui = new Ui(save, {
     const err = buyNode(save, id);
     if (err) return err;
     sfx.buy();
-    sim.stats = currentStats(save);
+    sim.stats = stageStats();
     ui.refreshAll();
     writeSave(save);
     return null;
@@ -180,14 +241,14 @@ const ui = new Ui(save, {
   },
   abortPMission() {
     abortPMission(save);
-    sim.stats = currentStats(save);
+    sim.stats = stageStats();
     startStage();
     ui.refreshAll();
     writeSave(save);
   },
   prestigeChanged() {
     // 圧縮機能や自動購入の切り替え。圧縮は威力もボールの数も次のステージから（StageSim が始めたときの段階を保つ）
-    sim.stats = currentStats(save);
+    sim.stats = stageStats();
     ui.refreshAll();
     writeSave(save);
   },
@@ -204,7 +265,7 @@ const ui = new Ui(save, {
     const err = assignPrompt(save, id);
     if (err) return err;
     sfx.buy();
-    sim.stats = currentStats(save);
+    sim.stats = stageStats();
     ui.refreshAll();
     writeSave(save);
     return null;
@@ -244,7 +305,7 @@ const ui = new Ui(save, {
   },
   endSMission() {
     endSMission(save);
-    sim.stats = currentStats(save);
+    sim.stats = stageStats();
     startStage();
     ui.refreshAll();
     writeSave(save);
@@ -254,6 +315,16 @@ const ui = new Ui(save, {
     writeSave(save);
     saveLang(lang);
     location.reload();
+  },
+  exportSave() {
+    return exportSave(save);
+  },
+  importSave(text) {
+    const err = importSave(text);
+    if (err === 'format') return tr('セーブの文字列ではありません。書き出した文字列をすべて貼り付けてください');
+    if (err) return tr('セーブの文字列が壊れているか、書き換えられているため読み込めません');
+    location.reload();
+    return null;
   },
   resetSave() {
     clearSave();
@@ -315,6 +386,11 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     const last = b.index === sim.layers.length - 1;
     renderer.onBreak(b.y, formatBytes(b.data), last);
     sfx.breach(b.index, last);
+    if (rushActive()) {
+      rushCombo++;
+      rushView.setCombo(rushCombo);
+      sfx.rushNote(rushCombo);
+    }
     if (last) slowmo = 0.6; // 最後の1枚はスローで見せる
   }
   if (ev.cleared && save.missions.active) {
@@ -326,6 +402,7 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     writeSave(save);
   } else if (ev.cleared) {
     save.stats.clears++;
+    if (rushActive()) rushStages++;
     // QUINCENTENNIAL: シンギュラリティミッションをしていないとき、深度が10進む（ボスの深度は飛ばさない）
     nextDepth = save.depth + 1;
     if (hasAch(save, ACH.warpDrive) && !save.sing.mission) {
@@ -340,7 +417,7 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     const pm = checkPMissionClear(save);
     if (pm) {
       showToast({ kind: 'PRESTIGE MISSION CLEAR', title: pm.name, body: `${tr('弱体化が解けました')}<br>${tr('報酬: {0}', pm.reward)}`, sticky: true, color: '#c58bff', icon: pm.icon });
-      sim.stats = currentStats(save);
+      sim.stats = stageStats();
       ui.refreshAll();
     }
     if (save.addons.unlocked) {
@@ -382,7 +459,7 @@ function onMissionClear(id: MissionId, diff: number): void {
     else body = tr('{0}（ZERO-DAY）はすでに持っているため、もらえませんでした', ADDON_BY_ID[reward.addon].name);
   }
   showToast({ kind: 'MISSION CLEAR', title: tr('{0} レベル{1}', def.name, diff), body, sticky: !!reward, color: '#9fffd8', icon: def.icon });
-  sim.stats = currentStats(save);
+  sim.stats = stageStats();
   ui.refreshAll();
 }
 
@@ -474,7 +551,7 @@ function autoBuy(): void {
     save.levels[best.id]++;
     bought = true;
   }
-  if (bought) sim.stats = currentStats(save);
+  if (bought) sim.stats = stageStats();
 }
 
 /** シンギュラリティまわりの、時間で進むものと自動化（0.2秒ごと） */
@@ -519,7 +596,7 @@ function singTick(dt: number): void {
     }
   }
   if (changed) {
-    sim.stats = currentStats(save);
+    sim.stats = stageStats();
     ui.refreshAll();
   }
   // MASTER KEY: シンギュラリティの自動化
@@ -578,7 +655,7 @@ function updateAchievements(): void {
   // 実績の効果（SALVAGE MODE など）を反映する
   syncPrestige(save);
   sfx.buy();
-  sim.stats = currentStats(save);
+  sim.stats = stageStats();
   ui.refreshAll();
   writeSave(save);
 }
@@ -655,6 +732,7 @@ app.ticker.add((ticker) => {
         else startStage();
       }
     }
+    tickRush(dt);
     sfx.alarm(sim.state === 'running' && sim.trace > 0.75 ? (sim.trace - 0.75) / 0.25 : 0);
     sfx.update(dt);
   }
