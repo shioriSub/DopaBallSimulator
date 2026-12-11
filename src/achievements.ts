@@ -73,6 +73,8 @@ const bestMin = (s: SaveData) => Math.min(...SM_IDS.map((id) => best(s, id)));
 export const SUPER_DEPTH = 160;
 /** MILLENNIUM: クリアする深度（2026-12-11 に「到達」から変更） */
 export const MILLENNIUM_DEPTH = 1000;
+/** TRICENTENNIAL: この深度をクリアする（2026-12-12 に500から変更） */
+export const TRICENTENNIAL_DEPTH = 300;
 /** HEAT DEATH: ENTROPY 中のボールの威力（log10。1e35） */
 export const HEAT_DEATH_LOG = 35;
 /** OVERPRODUCTION: 1つのステージで出す過剰複製の数（10M。2026-12-10 に100Kから変更） */
@@ -414,9 +416,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     progress: (s) => [s.sing.mission ? Math.min(ALL_MISSION_LEVELS, s.stats.smRunClears) : 0, ALL_MISSION_LEVELS],
   },
   {
-    id: 'warp_drive', row: 14, name: 'QUINCENTENNIAL', desc: tr('深度500をクリアする'), reward: {},
+    id: 'warp_drive', row: 14, name: 'TRICENTENNIAL', desc: tr('深度{0}をクリアする', TRICENTENNIAL_DEPTH), reward: {},
     rewardText: tr('シンギュラリティミッションをしていないとき、ステージをクリアすると深度が10進む（ボスの深度で止まる）'),
-    check: (s) => s.maxDepth >= 501,
+    check: (s) => s.maxDepth > TRICENTENNIAL_DEPTH,
   },
   // 16行目: 最終局面（そろえるとアポカリプス）
   // 2026-12-10 に条件を変更（id はセーブに残るのでそのまま。達成済みのセーブはそのまま）

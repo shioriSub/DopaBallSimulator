@@ -206,7 +206,6 @@ export default {
     '싱귤래리티 때 프레스티지 스킬이 초기화되지 않는다',
     '奇点时声望技能不会被重置',
   ],
-  '深度500をクリアする': ['Clear Depth 500', '심도 500을 클리어한다', '通关深度 500'],
   'シンギュラリティミッションをしていないとき、ステージをクリアすると深度が10進む（ボスの深度で止まる）': [
     'Outside Singularity Missions, clearing a stage advances 10 depths (stops at boss depths)',
     '싱귤래리티 미션 중이 아닐 때 스테이지를 클리어하면 심도가 10 진행된다(보스 심도에서 멈춘다)',

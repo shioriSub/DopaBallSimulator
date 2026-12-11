@@ -149,12 +149,13 @@ describe('実績の条件（2026-12-09 変更分）', () => {
     expect(s.stats.smRunClears).toBe(0);
   });
 
-  it('QUINCENTENNIAL: 深度500をクリア', () => {
+  it('TRICENTENNIAL: 深度300をクリア', () => {
     const s = sm();
-    expect(byId('warp_drive').name).toBe('QUINCENTENNIAL');
-    s.maxDepth = 500;
+    expect(byId('warp_drive').name).toBe('TRICENTENNIAL');
+    expect(byId('warp_drive').desc).toBe('深度300をクリアする');
+    s.maxDepth = 300;
     expect(byId('warp_drive').check(s)).toBe(false);
-    s.maxDepth = 501;
+    s.maxDepth = 301;
     expect(byId('warp_drive').check(s)).toBe(true);
   });
 });

@@ -166,7 +166,7 @@ function stageStats() {
 }
 let slowmo = 0;
 let acc = 0;
-/** クリアしたあとに進む深度（QUINCENTENNIAL で10進む） */
+/** クリアしたあとに進む深度（TRICENTENNIAL で10進む） */
 let nextDepth = 0;
 
 /** インベントリの容量（実績4行目の報酬で +10） */
@@ -424,7 +424,7 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
   } else if (ev.cleared) {
     save.stats.clears++;
     if (rushActive()) rushStages++;
-    // QUINCENTENNIAL: シンギュラリティミッションをしていないとき、深度が10進む（ボスの深度は飛ばさない）
+    // TRICENTENNIAL: シンギュラリティミッションをしていないとき、深度が10進む（ボスの深度は飛ばさない）
     nextDepth = save.depth + 1;
     if (hasAch(save, ACH.warpDrive) && !save.sing.mission) {
       const boss = Math.ceil((save.depth + 1) / 20) * 20;
