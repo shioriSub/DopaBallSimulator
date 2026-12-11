@@ -77,6 +77,36 @@ describe('数値の版の移行', () => {
     migrateItems(old, 1);
     expect(old[0].extras[0].v).toBeCloseTo(1.5);
   });
+  it('版10 → 11: PrivilegeEscalation（+ も）を2倍に。ぶれはそのまま、版11のものは変えない', () => {
+    const items = [
+      // 版10の COMMON（0.25）の 110%、+ の EPIC（4.20）の 90%
+      { uid: 1, id: 'privesc' as const, rarity: 0 as const, main: 0.275, extras: [{ id: 'f_hit', v: 0.004 }] },
+      { uid: 2, id: 'privesc' as const, rarity: 3 as const, main: 3.78, plus: true, extras: [] },
+      { uid: 3, id: 'sqli' as const, rarity: 0 as const, main: 9.0, extras: [] },
+    ];
+    migrateItems(items, 10);
+    expect(items[0].main).toBeCloseTo(0.55);
+    expect(items[0].extras[0].v).toBeCloseTo(0.004);
+    expect(items[1].main).toBeCloseTo(7.56);
+    expect(items[2].main).toBeCloseTo(9.0);
+    const now = [{ uid: 4, id: 'privesc' as const, rarity: 0 as const, main: 0.5, extras: [] }];
+    migrateItems(now, 11);
+    expect(now[0].main).toBeCloseTo(0.5);
+  });
+  it('版4・版8 の PrivilegeEscalation も、二重にかけずに今の表に合わせる', () => {
+    // 版4: COMMON 0.1（→ 版5で 0.25 → 版11で 0.5）、+ の COMMON 0.30（→ 版8の 0.75 → 版9の 1.5 → 版11で 3.0）
+    const v4 = [
+      { uid: 1, id: 'privesc' as const, rarity: 0 as const, main: 0.1, extras: [] },
+      { uid: 2, id: 'privesc' as const, rarity: 0 as const, main: 0.3, plus: true, extras: [] },
+    ];
+    migrateItems(v4, 4);
+    expect(v4[0].main).toBeCloseTo(0.5);
+    expect(v4[1].main).toBeCloseTo(3.0);
+    // 版8の + の LEGENDARY 3.25（→ 版9の 6.00 → 版11で 12.0）
+    const v8 = [{ uid: 3, id: 'privesc' as const, rarity: 4 as const, main: 3.25, plus: true, extras: [] }];
+    migrateItems(v8, 8);
+    expect(v8[0].main).toBeCloseTo(12.0);
+  });
 });
 
 describe('持ち物の操作', () => {

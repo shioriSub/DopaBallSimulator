@@ -261,7 +261,7 @@ export const ADDONS: AddonDef[] = [
   },
   {
     id: 'privesc', name: 'PrivilegeEscalation', role: 'long', band: [71, 80], key: 'timePowerPct',
-    values: [0.25, 0.38, 0.55, 0.80, 1.10], text: (v) => tr('同じ層を攻撃している間、ボール威力が1秒ごとに +{0}（層を壊すと元に戻る）', pct(v)),
+    values: [0.50, 0.76, 1.10, 1.60, 2.20], text: (v) => tr('同じ層を攻撃している間、ボール威力が1秒ごとに +{0}（層を壊すと元に戻る）', pct(v)),
     icon: '<path d="M4 20h4v-5h4v-5h4V5h4"/><path d="M14 5h6v6"/>',
   },
   {
@@ -350,7 +350,7 @@ export const PLUS_VALUES: Record<AddonId, Five> = {
   cryptojacker: [10.0, 16.0, 25.0, 37.0, 55.0],
   // 深度71〜80
   sqli: [9.0, 13.0, 18.0, 25.0, 35.0],
-  privesc: [1.50, 2.10, 3.00, 4.20, 6.00],
+  privesc: [3.00, 4.20, 6.00, 8.40, 12.00],
   keylogger: [0.30, 0.38, 0.48, 0.60, 0.75],
   // 深度81〜90
   payload: [0.55, 0.75, 1.00, 1.35, 1.80],
@@ -667,8 +667,17 @@ export function itemLines(item: AddonItem, ctx?: EffectContext): string[] {
  * 7 → 8: 2026-12-09 + のアドオンの見直し（Boost+ などを強く、+ だけの2つ目の効果）
  * 8 → 9: 2026-12-09 + のアドオンの見直し（残り16種類を強く、LEGENDARY 以上の + の追加効果 ×3）
  * 9 → 10: 2026-12-09 Rowhammer をやめて Blueprint に置き換え（レア度と + はそのまま）
+ * 10 → 11: 2026-12-12 PrivilegeEscalation と PrivilegeEscalation+ の主効果を2倍
  */
-export const ADDON_VALUES_VERSION = 10;
+export const ADDON_VALUES_VERSION = 11;
+/**
+ * 版10（2026-12-12 の見直し前）の主効果。古いセーブのアドオンを新しい表に合わせるのに使う。
+ * 版10より前の段階は、まずこの表（版10の時点の値）に合わせてから、最後に版11の段階で今の表へ合わせる
+ */
+const OLD_V10_MAIN: Partial<Record<AddonId, Five>> = { privesc: [0.25, 0.38, 0.55, 0.80, 1.10] };
+const OLD_V10_PLUS: Partial<Record<AddonId, Five>> = { privesc: [1.50, 2.10, 3.00, 4.20, 6.00] };
+/** 版10の時点の表 */
+const valuesAtV10 = (id: AddonId, plus?: boolean): Five => (plus ? OLD_V10_PLUS[id] ?? PLUS_VALUES[id] : OLD_V10_MAIN[id] ?? ADDON_BY_ID[id].values);
 const OLD_V6_MAIN: Partial<Record<AddonId, number[]>> = { typosquatting: [5000, 15000, 50000, 150000, 500000] };
 const OLD_V6_PLUS: Partial<Record<AddonId, number[]>> = { typosquatting: [1e9, 3e9, 1e10, 3e10, 1e11] };
 const OLD_V5_MAIN: Partial<Record<AddonId, number[]>> = { sqli: [0.10, 0.15, 0.20, 0.28, 0.40] };
@@ -702,7 +711,7 @@ const OLD_V1_EXTRA: Record<string, number> = {
 };
 
 /** 版7の時点の表（版8で変えた + の値は、変える前のもの） */
-const valuesAtV7 = (id: AddonId, plus?: boolean): Five => (plus ? OLD_V7_PLUS[id] ?? OLD_V8_PLUS[id] ?? PLUS_VALUES[id] : ADDON_BY_ID[id].values);
+const valuesAtV7 = (id: AddonId, plus?: boolean): Five => (plus ? OLD_V7_PLUS[id] ?? OLD_V8_PLUS[id] ?? valuesAtV10(id, true) : valuesAtV10(id, false));
 
 /** 古い表で作られたアドオンの値を、ぶれ（85%〜115%）を保ったまま新しい表に合わせる */
 export function migrateItems(items: AddonItem[], fromVersion: number): void {
@@ -716,16 +725,16 @@ export function migrateItems(items: AddonItem[], fromVersion: number): void {
     }
     if (fromVersion < 2) {
       const old = OLD_V1_MAIN[it.id];
-      if (old) it.main *= ADDON_BY_ID[it.id].values[it.rarity] / old[it.rarity];
+      if (old) it.main *= valuesAtV10(it.id)[it.rarity] / old[it.rarity];
       for (const x of it.extras) if (OLD_V1_EXTRA[x.id]) x.v *= EXTRA_BY_ID[x.id].value / OLD_V1_EXTRA[x.id];
     }
     if (fromVersion < 3) {
       const old = OLD_V2_MAIN[it.id];
-      if (old) it.main *= ADDON_BY_ID[it.id].values[it.rarity] / old[it.rarity];
+      if (old) it.main *= valuesAtV10(it.id)[it.rarity] / old[it.rarity];
     }
     if (fromVersion < 4) {
       const old = OLD_V3_MAIN[it.id];
-      if (old) it.main *= ADDON_BY_ID[it.id].values[it.rarity] / old[it.rarity];
+      if (old) it.main *= valuesAtV10(it.id)[it.rarity] / old[it.rarity];
     }
     if (fromVersion < 5) {
       const old = (it.plus ? OLD_V4_PLUS : OLD_V4_MAIN)[it.id];
@@ -746,12 +755,17 @@ export function migrateItems(items: AddonItem[], fromVersion: number): void {
     }
     if (fromVersion < 8 && it.plus) {
       const old = OLD_V7_PLUS[it.id];
-      if (old) it.main *= PLUS_VALUES[it.id][it.rarity] / old[it.rarity];
+      if (old) it.main *= valuesAtV10(it.id, true)[it.rarity] / old[it.rarity];
     }
     if (fromVersion < 9 && it.plus) {
       const old = OLD_V8_PLUS[it.id];
-      if (old) it.main *= PLUS_VALUES[it.id][it.rarity] / old[it.rarity];
+      if (old) it.main *= valuesAtV10(it.id, true)[it.rarity] / old[it.rarity];
       for (const x of it.extras) x.v *= PLUS_EXTRA_MULT;
+    }
+    // 版11: PrivilegeEscalation（+ も）を2倍。ぶれ（85%〜115%）はそのまま
+    if (fromVersion < 11) {
+      const old = (it.plus ? OLD_V10_PLUS : OLD_V10_MAIN)[it.id];
+      if (old) it.main *= valuesOf(it.id, it.plus)[it.rarity] / old[it.rarity];
     }
   }
 }
