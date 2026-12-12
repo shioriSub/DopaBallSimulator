@@ -104,10 +104,10 @@ describe('シンギュラリティ', () => {
     // 置き土産（プレステージスキル）はシンギュラリティでは効かない
     expect(s.addons.items.length).toBe(0);
   });
-  it('PERSISTENCE で装備中が、SAFE HARBOR ですべてのアドオンが、TOKENIZER でフラグメントが残る。ROOT ACCESS でスキルが残る', () => {
+  it('PERSISTENCE で装備中が、SAFE HARBOR ですべてのアドオンが、TOKENIZER でフラグメントが残る。SUPERINTELLIGENCE でスキルが残る', () => {
     const s = fresh();
     ready(s);
-    give(s, ACH.persistence, ACH.tokenizer, ACH.rootAccess);
+    give(s, ACH.persistence, ACH.tokenizer, ACH.superintelligence);
     s.prestige.nodes = { n11: 1 };
     s.addons.fragments = 77;
     const a = newItem(s.addons, 'boost', 2, makeRng(1));
@@ -336,9 +336,9 @@ describe('シンギュラリティミッション', () => {
     const upCost = costAt(UPGRADE_BY_ID.power, 3);
     const skillCost = nodeCost(s, 'n11');
     startSMission(s, 'deadlock');
-    // STARVATION: 毎秒ランダムなボールが消え、耐久値は100階層深いもの（値段は変わらない）
+    // STARVATION: 毎秒ランダムなボールが消え、耐久値は85階層深いもの（値段は変わらない）
     expect(pfx.ballVanish).toBe(true);
-    expect(pfx.smHpDepth).toBe(100);
+    expect(pfx.smHpDepth).toBe(85);
     expect(costAt(UPGRADE_BY_ID.power, 3).toNumber()).toBeCloseTo(upCost.toNumber());
     expect(nodeCost(s, 'n11')).toBe(skillCost);
     endSMission(s);
@@ -578,7 +578,26 @@ describe('ほかの実績の効果', () => {
     expect(after.dataMult / before.dataMult / (1.2 ** 3 * 1e3)).toBeCloseTo(1);
     // MAELSTROM の逆探知 ×0.5 は 2026-12-10 にパッチ半分（ZERO-DAY EXPLOIT）へ変更
     expect(after.traceMult / before.traceMult).toBeCloseTo(1);
-    expect(after.powerExp).toBeCloseTo(1.1);
+    // SUPERINTELLIGENCE の指数 +0.1 は 2026-12-12 にスキルが残る効果へ変更
+    expect(after.powerExp).toBeCloseTo(1);
     expect(rowDone(s, 15)).toBe(true);
+  });
+  it('MANUAL OVERRIDE: 記録より50浅い深度から始まる（記録が浅ければ深度1）。スキルは残らない', () => {
+    const s = fresh();
+    completeRow(s, 11);
+    s.sing.best = { entropy: 180, quarantine: 30, deadlock: 0, honeypot: 0 };
+    s.prestige.nodes = { n11: 1 };
+    startSMission(s, 'entropy');
+    expect(s.depth).toBe(1);
+    expect(s.prestige.nodes).toEqual({});
+    endSMission(s);
+    give(s, ACH.rootAccess);
+    s.prestige.nodes = { n11: 1 };
+    startSMission(s, 'entropy');
+    expect([s.depth, s.maxDepth]).toEqual([130, 130]);
+    expect(s.prestige.nodes).toEqual({});
+    endSMission(s);
+    startSMission(s, 'quarantine');
+    expect([s.depth, s.maxDepth]).toEqual([1, 1]);
   });
 });

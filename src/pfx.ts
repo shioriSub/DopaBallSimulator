@@ -30,7 +30,7 @@ export const pfx = {
   quarantine: false,
   /** データで買う強化の内部レベルの上限（Infinity なら上限なし。今は使っていない） */
   levelCap: Infinity,
-  /** 通常のステージで、1秒に256個ランダムなボールが消える（STARVATION。開始から0.5秒は消えない） */
+  /** 通常のステージで、1秒に128個ランダムなボールが消える（STARVATION。開始から0.5秒は消えない） */
   ballVanish: false,
   /** 通常のステージで、衝突1回ごとに逆探知ゲージが進む量（HONEYPOT。逆探知の倍率をかける） */
   tracePerHit: 0,

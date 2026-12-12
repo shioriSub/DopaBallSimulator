@@ -228,6 +228,10 @@ export interface Stats {
   halfHpCrit: number;
   /** クリティカルのダメージ倍率 */
   critMult: number;
+  /** 耐久値が半分を切った層へのクリティカルのダメージ倍率（Heartbleed の分を足したもの） */
+  halfHpCritMult: number;
+  /** 上限を超えた初期ボールのうち、ステージ開始時から過剰複製にする割合（DDoS） */
+  startOverflowPct: number;
   critChainHits: number;
   critDataPct: number;
   /** ダブルクリティカルの確率 */
@@ -316,11 +320,11 @@ export function applyPowerExp(power: Decimal, exp: number): Decimal {
   return exp !== 1 && power.gt(1) ? power.pow(exp) : power;
 }
 
-/** Daemon: 所持データから、衝突ごとの威力上昇に足す量（Daemon は4乗根、Daemon+ は平方根） */
+/** Daemon: 所持データから、衝突ごとの威力上昇に足す量（Daemon は3乗根、Daemon+ は平方根） */
 export function heldDataHitGain(mods: Mods, heldData: DecimalSource): Decimal {
   const d = Decimal.max(0, heldData);
   let r = ZERO;
-  if (mods.heldDataHitGain) r = r.add(d.pow(0.25).mul(mods.heldDataHitGain));
+  if (mods.heldDataHitGain) r = r.add(d.pow(1 / 3).mul(mods.heldDataHitGain));
   if (mods.heldDataHitGainSqrt) r = r.add(d.sqrt().mul(mods.heldDataHitGainSqrt));
   return r;
 }
@@ -373,6 +377,8 @@ export function buildStats(
     critChance: mods.critChance,
     halfHpCrit: mods.halfHpCrit,
     critMult: (CRIT_MULT + mods.critMultAdd) * px.critMult,
+    halfHpCritMult: (CRIT_MULT + mods.critMultAdd + mods.halfHpCritMultAdd) * px.critMult,
+    startOverflowPct: mods.startOverflowPct,
     critChainHits: mods.critChainHits,
     critDataPct: mods.critDataPct,
     doubleCrit: mods.doubleCrit,
@@ -402,7 +408,7 @@ export function buildStats(
     replicatorPct: mods.replicatorPct,
     startBalls: shrink(Math.max(1, Math.round(v('startBalls') * (1 + mods.startBallsPct) * px.startBalls * px.balls + px.startBallsAdd))),
     speed: v('speed') * Math.max(MIN_SPEED, 1 + mods.speedPct),
-    dataMult: mods.noData > 0 ? 0 : v('dataGain') * (1 + mods.dataPct) * px.data * pfx.dataMult,
+    dataMult: mods.noData > 0 ? 0 : v('dataGain') * (1 + mods.dataPct) * (1 - Math.min(0.99, mods.dataCut)) * px.data * pfx.dataMult,
     earlyDataPct: mods.earlyDataPct,
     clearMult: 1 + mods.clearPct,
     bossClearPct: mods.bossClearPct,

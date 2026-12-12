@@ -31,6 +31,8 @@ export const COMPRESS_HIT_GAIN = 300;
 
 /** 画面上のボール数の上限（PC・スマホ共通。攻略上の差をなくすため）。超えた分は「過剰複製」として威力に変換する */
 export const BALL_CAP = 500;
+/** DDoS: 上限を超えた初期ボールから作る過剰複製は、上限の何倍まで（STARVATION で強すぎないように） */
+export const DDOS_OVERFLOW_CAP = 2;
 
 /** ステージ結果を見せてから次へ進むまでの秒数 */
 export const CLEAR_DELAY = 1.8;

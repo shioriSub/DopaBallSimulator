@@ -7,7 +7,7 @@ import { canChallenge, DIFFICULTIES, missionOpen, MISSIONS, type MissionId } fro
 import { canStartPMission, pmCleared, PMISSIONS, pmUnlocked, type PMissionId } from './prestige';
 import type { SaveData } from './save';
 import {
-  canStartSMission, COMPUTE_PER_MISSION, SM_CHAIN_DEPTH, smDepth, SMISSIONS, smOpen, smUnlocked, type SMissionId,
+  canStartSMission, COMPUTE_PER_MISSION, SM_CHAIN_DEPTH, smDepth, SMISSIONS, smOpen, smStartDepth, smUnlocked, type SMissionId,
 } from './singularity';
 import { SING_RESET_TEXT } from './ui-singularity';
 
@@ -135,11 +135,14 @@ export class MissionPanel {
     }));
     this.root.querySelectorAll<HTMLButtonElement>('[data-act="sm-start"]').forEach((b) => b.addEventListener('click', () => {
       const def = SMISSIONS.find((m) => m.id === b.dataset.id)!;
+      // MANUAL OVERRIDE: 記録より浅い深度から始まるときだけ書く
+      const start = smStartDepth(this.save, def.id);
       const msg = [
         tr('シンギュラリティミッション「{0}」を始めますか？', def.name), '',
         tr('シンギュラリティと同じものがリセットされます（トークンなどはもらえません）。'), ...SING_RESET_TEXT, '',
         tr('弱体化: {0}', def.debuff),
         tr('「終了」を押すまで、弱体化を受けたままどこまで深く潜れるかの記録をとります。'),
+        ...(start > 1 ? [tr('深度{0}から始まります（MANUAL OVERRIDE）。', start)] : []),
       ].join('\n');
       if (!this.save.settings.warnSingularity || confirm(msg)) this.h.startSMission(def.id);
     }));

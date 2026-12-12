@@ -7,7 +7,7 @@
  * - 逆探知ゲージが満タンになると失敗
  */
 import {
-  BALL_R, BASE_TRACE_SECONDS, BOUNCE_HEIGHT, BOUNCE_PERIOD, COMPRESS_HIT_GAIN, COMPRESS_POWER, FIELD_W,
+  BALL_R, BASE_TRACE_SECONDS, BOUNCE_HEIGHT, BOUNCE_PERIOD, COMPRESS_HIT_GAIN, COMPRESS_POWER, DDOS_OVERFLOW_CAP, FIELD_W,
   LAYER_GAP, LAYER_TOP,
 } from './config';
 import { Decimal, ZERO } from './big';
@@ -172,6 +172,10 @@ export class StageSim {
     }
     // ボールは上側に配置してスタート
     const start = Math.min(stats.startBalls, this.cap);
+    // DDoS: 上限を超えた初期ボールの一部を、最初から過剰複製にする（上限の DDOS_OVERFLOW_CAP 倍まで）
+    if (stats.startOverflowPct > 0 && stats.startBalls > this.cap) {
+      this.overflow = Math.min(this.cap * DDOS_OVERFLOW_CAP, Math.floor((stats.startBalls - this.cap) * stats.startOverflowPct + 1e-9));
+    }
     // Overclock+: 最初の層の少し上から、落ちてきた勢いのまま始まる
     const fallSpeed = (4 * BOUNCE_HEIGHT / BOUNCE_PERIOD) * stats.speed;
     for (let i = 0; i < start; i++) {
@@ -314,10 +318,12 @@ export class StageSim {
         const crit = st.critChance + (halfHp ? st.halfHpCrit : 0);
         const dCrit = st.doubleCrit + (halfHp ? st.halfHpDoubleCrit : 0);
         if (crit > 0 && rand() < crit) {
-          k *= st.critMult;
+          // Heartbleed: 耐久値が半分を切った層へのクリティカルは倍率が上がる
+          const cm = halfHp ? st.halfHpCritMult : st.critMult;
+          k *= cm;
           // ダブルクリティカル: クリティカル率とは別の確率で、もう一度倍率をかける
           if (dCrit > 0 && rand() < dCrit) {
-            k *= st.critMult;
+            k *= cm;
             ev.doubleCrits++;
           }
           if (st.critChainHits) this.shared = this.shared.add(chainGain);
@@ -374,7 +380,7 @@ export class StageSim {
     }
 
     if (this.state === 'running' && this.gimmick) this.applyGimmick(dt);
-    // STARVATION: 1秒に256個、ランダムなボールが消える（ミッションのギミックで消える分とは別）。
+    // STARVATION: 1秒に128個、ランダムなボールが消える（ミッションのギミックで消える分とは別）。
     // ステージ開始から STARVATION_GRACE_SEC 秒（0.5秒）たつまでは消えない（説明文には書かない効果。またぐステップは、またいだあとの分だけ数える）
     if (this.state === 'running' && this.ballVanish) {
       const t = Math.min(dt, this.time - STARVATION_GRACE_SEC);

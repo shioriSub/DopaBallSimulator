@@ -3,6 +3,7 @@
  * 数値は docs/GAME_DESIGN.md の表に合わせる。
  */
 import { Decimal, type DecimalSource } from './big';
+import { DDOS_OVERFLOW_CAP } from './config';
 import { formatBytes, formatNum } from './format';
 import { addMods, emptyMods, type ModKey, type Mods } from './mods';
 import { tr } from './i18n';
@@ -89,6 +90,8 @@ export interface AddonDef {
   values: [number, number, number, number, number];
   /** レア度によらない代償（主効果と一緒に付く） */
   penalty?: Partial<Mods>;
+  /** + のときだけ代償が変わるもの（Heartbleed+）。ないときは penalty と同じ */
+  plusPenalty?: Partial<Mods>;
   /** 効果の説明（値を入れる） */
   text(v: number): string;
   /** 状況によって効き方が変わるものの、今の効力（説明のうしろに付ける） */
@@ -182,7 +185,7 @@ export const ADDONS: AddonDef[] = [
   },
   {
     id: 'replicator', name: 'Replicator', role: 'long', band: [21, 30], key: 'replicatorPct',
-    values: [0.12, 0.16, 0.20, 0.26, 0.34], text: (v) => tr('増殖のとき、今のボール数の {0} を追加', pct(v)),
+    values: [0.08, 0.10, 0.13, 0.17, 0.22], text: (v) => tr('増殖のとき、今のボール数の {0} を追加', pct(v)),
     icon: '<circle cx="8" cy="9" r="4"/><circle cx="16" cy="15" r="4"/><path d="M18 3v4M16 5h4"/>',
   },
   {
@@ -208,8 +211,9 @@ export const ADDONS: AddonDef[] = [
   },
   {
     id: 'overload', name: 'Overload', role: 'short', band: [41, 50], key: 'powerPct',
-    values: [3.0, 4.0, 5.5, 7.5, 10.0], penalty: { hitGainCutPct: 0.5 },
-    text: (v) => tr('ボール威力 +{0}（代償: 衝突ごとの威力上昇 -50%）', pct(v)),
+    // 2026-12-12: 代償に逆探知速度 +25% を追加（衝突ごとの威力上昇を使わないビルドでも代償が効くように）
+    values: [3.0, 4.0, 5.5, 7.5, 10.0], penalty: { hitGainCutPct: 0.5, tracePenaltyPct: 0.25 },
+    text: (v) => tr('ボール威力 +{0}（代償: 衝突ごとの威力上昇 -50%・逆探知速度 +25%）', pct(v)),
     icon: '<path d="M13 2L5 14h6l-2 8 8-12h-6z"/>',
   },
   {
@@ -225,8 +229,10 @@ export const ADDONS: AddonDef[] = [
   },
   {
     id: 'heartbleed', name: 'Heartbleed', role: 'short', band: [51, 60], key: 'halfHpCrit',
-    values: [0.2, 0.28, 0.38, 0.5, 0.65], penalty: { noData: 1 },
-    text: (v) => tr('耐久値が半分を切った層へのクリティカル率 +{0}（代償: データが手に入らない）', pct(v)),
+    // 2026-12-12: 代償を「データが手に入らない」から「獲得データ量が10分の1」（+ は半分）に。クリティカル倍率の効果も付く（SHARED_BONUS）
+    values: [0.2, 0.28, 0.38, 0.5, 0.65], penalty: { dataCut: 0.9 }, plusPenalty: { dataCut: 0.5 },
+    text: (v) => tr('耐久値が半分を切った層へのクリティカル率 +{0}（代償: 獲得データ量が10分の1）', pct(v)),
+    plusMain: { key: 'halfHpCrit', text: (v) => tr('耐久値が半分を切った層へのクリティカル率 +{0}（代償: 獲得データ量が半分）', pct(v)) },
     icon: '<path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-3 4.5 4.5 0 0 1 8 3c0 6-8 11-8 11z"/><path d="M12 8v6M12 17v1"/>',
   },
   {
@@ -295,8 +301,9 @@ export const ADDONS: AddonDef[] = [
   },
   {
     id: 'daemon', name: 'Daemon', role: 'long', band: [91, 100], key: 'heldDataHitGain',
-    values: [0.05, 0.08, 0.12, 0.18, 0.26], text: (v) => tr('所持データに応じて、衝突ごとの威力上昇 +（所持データの4乗根 × {0}）', trim2(v)),
-    now: (v, c) => tr('現在 +{0}（所持データ {1}）', formatNum(Decimal.max(0, c.heldData).pow(0.25).mul(v)), formatBytes(c.heldData)),
+    // 2026-12-12: 4乗根から3乗根に（深い深度で誤差にならないように）
+    values: [0.05, 0.08, 0.12, 0.18, 0.26], text: (v) => tr('所持データに応じて、衝突ごとの威力上昇 +（所持データの3乗根 × {0}）', trim2(v)),
+    now: (v, c) => tr('現在 +{0}（所持データ {1}）', formatNum(Decimal.max(0, c.heldData).pow(1 / 3).mul(v)), formatBytes(c.heldData)),
     // Daemon+: 4乗根では深い深度で誤差になるため、平方根にする（2026-12-10。一度は所持データに比例させたが強すぎた）
     plusMain: {
       key: 'heldDataHitGainSqrt',
@@ -330,7 +337,7 @@ export const PLUS_VALUES: Record<AddonId, Five> = {
   cache: [8.0, 13.0, 20.0, 30.0, 45.0],
   // 深度21〜30
   brute: [10.0, 15.0, 22.0, 32.0, 45.0],
-  replicator: [0.40, 0.48, 0.58, 0.70, 0.85],
+  replicator: [0.25, 0.30, 0.36, 0.44, 0.55],
   sniffer: [0.16, 0.20, 0.25, 0.31, 0.38],
   // 深度31〜40
   exploit: [0.30, 0.36, 0.43, 0.52, 0.62],
@@ -434,6 +441,35 @@ export const PLUS_BONUS: Partial<Record<AddonId, PlusBonusDef>> = {
   },
 };
 
+/** + でないものにも付く効果（2026-12-12〜）。plus は + のときの値（主効果と同じぶれがかかる） */
+export interface SharedBonusDef extends PlusBonusDef {
+  plus: Five;
+}
+export const SHARED_BONUS: Partial<Record<AddonId, SharedBonusDef>> = {
+  // ForkBomb: Replicator の約7割
+  forkbomb: {
+    values: [0.06, 0.07, 0.09, 0.12, 0.15], plus: [0.18, 0.21, 0.25, 0.31, 0.38], mods: (v) => ({ replicatorPct: v }),
+    text: (v) => tr('増殖のとき、今のボール数の {0} を追加', pct(v)),
+  },
+  // DDoS: 終盤は初期ボール数が上限を超えるので、超えた分を過剰複製にする（STARVATION で強すぎないよう、上限の2倍まで）
+  ddos: {
+    values: [0.5, 0.5, 0.5, 0.5, 0.5], plus: [1, 1, 1, 1, 1], fixed: true, mods: (v) => ({ startOverflowPct: v }),
+    text: (v) => tr('上限を超えた初期ボールの {0} が、ステージ開始時から過剰複製になる（上限の{1}倍まで）', pct(v), DDOS_OVERFLOW_CAP),
+  },
+  // Heartbleed: SQLInjection の6〜7割
+  heartbleed: {
+    values: [1.0, 1.5, 2.0, 2.8, 4.0], plus: [8, 10, 13, 16, 20], mods: (v) => ({ halfHpCritMultAdd: v }),
+    text: (v) => tr('耐久値が半分を切った層へのクリティカルのダメージ倍率 +{0}倍', trim2(v)),
+  },
+};
+
+/** 2つ目以降の効果の定義（+ だけのもの、+ でないものにも付くものの順）。付かないものは空 */
+export function bonusDefs(id: AddonId, plus?: boolean): PlusBonusDef[] {
+  const shared = SHARED_BONUS[id];
+  const list: (PlusBonusDef | undefined)[] = plus ? [PLUS_BONUS[id], shared && { ...shared, values: shared.plus }] : [shared];
+  return list.filter((b): b is PlusBonusDef => !!b);
+}
+
 /** DataMiner+ の主効果が2倍になるまでの、装備している秒数（そのあとも同じ速さで上がり続ける） */
 export const MINER_GROW_SECONDS = 3600;
 
@@ -443,11 +479,10 @@ export function minerGrowth(item: AddonItem): number {
   return 1 + (item.worn ?? 0) / MINER_GROW_SECONDS;
 }
 
-/** + の2つ目の効果の実際の値（主効果のぶれをそのまま使う）。付かないものは null */
-export function plusBonusValue(item: AddonItem): number | null {
-  const b = item.plus ? PLUS_BONUS[item.id] : undefined;
-  if (!b) return null;
-  return b.values[item.rarity] * (b.fixed ? 1 : item.main / PLUS_VALUES[item.id][item.rarity]);
+/** 2つ目以降の効果と実際の値（主効果のぶれをそのまま使う） */
+export function bonusValues(item: AddonItem): { def: PlusBonusDef; v: number }[] {
+  const roll = item.main / valuesOf(item.id, item.plus)[item.rarity];
+  return bonusDefs(item.id, item.plus).map((def) => ({ def, v: def.values[item.rarity] * (def.fixed ? 1 : roll) }));
 }
 
 /** レア度ごとの主効果の表（+ かどうかで変わる） */
@@ -632,10 +667,10 @@ export function itemMods(item: AddonItem, copy = false): Partial<Mods> {
   const def = ADDON_BY_ID[item.id];
   const key = mainEffect(item.id, item.plus).key;
   if (key) m[key] += item.main * minerGrowth(item);
-  if (def.penalty && !copy) addMods(m, def.penalty);
+  const penalty = item.plus && def.plusPenalty ? def.plusPenalty : def.penalty;
+  if (penalty && !copy) addMods(m, penalty);
   for (const x of item.extras) addMods(m, EXTRA_BY_ID[x.id].mods(x.v * perks.extraMult));
-  const bv = plusBonusValue(item);
-  if (bv !== null) addMods(m, PLUS_BONUS[item.id]!.mods(bv));
+  for (const b of bonusValues(item)) addMods(m, b.def.mods(b.v));
   return m;
 }
 
@@ -646,13 +681,13 @@ export function itemMods(item: AddonItem, copy = false): Partial<Mods> {
 export function itemLines(item: AddonItem, ctx?: EffectContext): string[] {
   const line = (d: { text(v: number): string; now?(v: number, c: EffectContext): string }, v: number) =>
     d.text(v) + (ctx && d.now ? tr('［{0}］', d.now(v, ctx)) : '');
-  const bv = plusBonusValue(item);
+  const bonus = bonusValues(item).map((b) => tr(' ・ {0}', b.def.text(b.v))).join('');
   const left = blueprintLeft(item);
   const bp = left === Infinity ? '' : left > 0 ? tr('［残り {0}］', formatLeft(left)) : tr('［効果が切れています］');
   const g = minerGrowth(item);
   const grow = item.id === 'miner' && item.plus
     ? tr('［現在 ×{0}：{1}（続けて {2} 装備）］', trim2(g), def0(item).text(item.main * g), formatLeft(item.worn ?? 0)) : '';
-  const main = line(mainEffect(item.id, item.plus), item.main) + (bv !== null ? tr(' ・ {0}', PLUS_BONUS[item.id]!.text(bv)) : '') + bp + grow;
+  const main = line(mainEffect(item.id, item.plus), item.main) + bonus + bp + grow;
   return [main, ...item.extras.map((x) => line(EXTRA_BY_ID[x.id], x.v * perks.extraMult))];
 }
 
@@ -668,8 +703,14 @@ export function itemLines(item: AddonItem, ctx?: EffectContext): string[] {
  * 8 → 9: 2026-12-09 + のアドオンの見直し（残り16種類を強く、LEGENDARY 以上の + の追加効果 ×3）
  * 9 → 10: 2026-12-09 Rowhammer をやめて Blueprint に置き換え（レア度と + はそのまま）
  * 10 → 11: 2026-12-12 PrivilegeEscalation と PrivilegeEscalation+ の主効果を2倍
+ * 11 → 12: 2026-12-12 Replicator と Replicator+ の主効果を約35%下げる（ForkBomb に2つ目の効果。これは表から出すので合わせる必要はない）
  */
-export const ADDON_VALUES_VERSION = 11;
+export const ADDON_VALUES_VERSION = 12;
+/** 版11（2026-12-12 の Replicator の見直し前）の主効果 */
+const OLD_V11_MAIN: Partial<Record<AddonId, Five>> = { replicator: [0.12, 0.16, 0.20, 0.26, 0.34] };
+const OLD_V11_PLUS: Partial<Record<AddonId, Five>> = { replicator: [0.40, 0.48, 0.58, 0.70, 0.85] };
+/** 版11の時点の表 */
+const valuesAtV11 = (id: AddonId, plus?: boolean): Five => (plus ? OLD_V11_PLUS[id] : OLD_V11_MAIN[id]) ?? valuesOf(id, plus);
 /**
  * 版10（2026-12-12 の見直し前）の主効果。古いセーブのアドオンを新しい表に合わせるのに使う。
  * 版10より前の段階は、まずこの表（版10の時点の値）に合わせてから、最後に版11の段階で今の表へ合わせる
@@ -677,7 +718,7 @@ export const ADDON_VALUES_VERSION = 11;
 const OLD_V10_MAIN: Partial<Record<AddonId, Five>> = { privesc: [0.25, 0.38, 0.55, 0.80, 1.10] };
 const OLD_V10_PLUS: Partial<Record<AddonId, Five>> = { privesc: [1.50, 2.10, 3.00, 4.20, 6.00] };
 /** 版10の時点の表 */
-const valuesAtV10 = (id: AddonId, plus?: boolean): Five => (plus ? OLD_V10_PLUS[id] ?? PLUS_VALUES[id] : OLD_V10_MAIN[id] ?? ADDON_BY_ID[id].values);
+const valuesAtV10 = (id: AddonId, plus?: boolean): Five => (plus ? OLD_V10_PLUS[id] : OLD_V10_MAIN[id]) ?? valuesAtV11(id, plus);
 const OLD_V6_MAIN: Partial<Record<AddonId, number[]>> = { typosquatting: [5000, 15000, 50000, 150000, 500000] };
 const OLD_V6_PLUS: Partial<Record<AddonId, number[]>> = { typosquatting: [1e9, 3e9, 1e10, 3e10, 1e11] };
 const OLD_V5_MAIN: Partial<Record<AddonId, number[]>> = { sqli: [0.10, 0.15, 0.20, 0.28, 0.40] };
@@ -765,6 +806,11 @@ export function migrateItems(items: AddonItem[], fromVersion: number): void {
     // 版11: PrivilegeEscalation（+ も）を2倍。ぶれ（85%〜115%）はそのまま
     if (fromVersion < 11) {
       const old = (it.plus ? OLD_V10_PLUS : OLD_V10_MAIN)[it.id];
+      if (old) it.main *= valuesAtV11(it.id, it.plus)[it.rarity] / old[it.rarity];
+    }
+    // 版12: Replicator（+ も）を下げる。ぶれ（85%〜115%）はそのまま
+    if (fromVersion < 12) {
+      const old = (it.plus ? OLD_V11_PLUS : OLD_V11_MAIN)[it.id];
       if (old) it.main *= valuesOf(it.id, it.plus)[it.rarity] / old[it.rarity];
     }
   }

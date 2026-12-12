@@ -23,7 +23,7 @@ export function layerCount(depth: number): number {
 }
 
 /** STARVATION で、1秒ごとに消えるランダムなボールの数 */
-export const STARVATION_VANISH_PER_SEC = 256;
+export const STARVATION_VANISH_PER_SEC = 128;
 /** STARVATION で、ステージ開始からボールが消え始めるまでの秒数（説明文には書かない効果） */
 export const STARVATION_GRACE_SEC = 0.5;
 /** QUARANTINE の間の層の数（ボスは別） */

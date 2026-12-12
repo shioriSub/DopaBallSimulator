@@ -88,8 +88,14 @@ export interface Mods {
   overkill: number;
   /** 1以上なら、過剰複製のボールにも衝突ごとの威力上昇がかかる（TIME BOMB レベル3） */
   overflowHitGain: number;
-  /** 1以上なら、データが手に入らない（代償） */
+  /** 1以上なら、データが手に入らない（代償。2026-12-12 からはどのアドオンにも付かない） */
   noData: number;
+  /** 獲得データ量 -%（代償。0.9 なら10分の1。合計は 99% まで） */
+  dataCut: number;
+  /** 耐久値が半分を切った層へのクリティカルのダメージ倍率 +倍（Heartbleed） */
+  halfHpCritMultAdd: number;
+  /** 上限を超えた初期ボールのうち、ステージ開始時から過剰複製にする割合（DDoS） */
+  startOverflowPct: number;
   /** ボール速度 +%（マイナスもある） */
   speedPct: number;
   /** 逆探知速度 -%（正の値で遅くなる） */
@@ -124,7 +130,7 @@ export function emptyMods(): Mods {
   return {
     powerPct: 0, powerExpAdd: 0, bossPowerPct: 0, bossMissionPowerPct: 0, lowTracePowerPct: 0, highTracePowerPct: 0, perDepthPowerPct: 0, missionLevelPowerPct: 0,
     topLayersPct: 0, critChance: 0, hitGainPct: 0, hitGainFlat: 0, hitGainCutPct: 0, halfHpCrit: 0, critMultAdd: 0,
-    critChainHits: 0, critDataPct: 0, splitAdd: 0, clearFragments: 0, noData: 0, startSharedHits: 0,
+    critChainHits: 0, critDataPct: 0, splitAdd: 0, clearFragments: 0, noData: 0, dataCut: 0, halfHpCritMultAdd: 0, startOverflowPct: 0, startSharedHits: 0,
     overflowPct: 0, capHitGainPct: 0, capPowerPct: 0, capClearPct: 0, timePowerPct: 0,
     dropUpgrade: 0, doubleCrit: 0, halfHpDoubleCrit: 0, revivePowerPct: 0, hitKeyPct: 0, clearFxCut: 0, fastStart: 0,
     startPowerPct: 0, reviveDrop: 0, shallowClearPct: 0, bottomLayersPct: 0, heldDataHitGain: 0, heldDataHitGainSqrt: 0, keyPct: 0, hitDataFlat: 0, overkill: 0, overflowHitGain: 0, speedPct: 0, traceRedPct: 0, tracePenaltyPct: 0,

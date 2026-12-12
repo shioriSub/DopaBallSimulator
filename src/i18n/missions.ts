@@ -133,6 +133,7 @@ export default {
   'シンギュラリティミッション「{0}」を始めますか？': ['Start the Singularity Mission "{0}"?', '싱귤래리티 미션 「{0}」을(를) 시작하겠습니까?', '要开始奇点任务「{0}」吗？'],
   'シンギュラリティと同じものがリセットされます（トークンなどはもらえません）。': ['The same things as a Singularity will be reset (you get no tokens, etc.).', '싱귤래리티와 같은 것이 초기화됩니다(토큰 등은 받을 수 없습니다).', '将重置与奇点相同的内容（不会获得令牌等）。'],
   '「終了」を押すまで、弱体化を受けたままどこまで深く潜れるかの記録をとります。': ['Until you press "End", your deepest depth under the debuff is recorded.', '「종료」를 누를 때까지 약화를 받은 채 얼마나 깊이 들어갈 수 있는지 기록합니다.', '在点击「结束」之前，会记录你在弱化下能潜入多深。'],
+  '深度{0}から始まります（MANUAL OVERRIDE）。': ['Starts at Depth {0} (MANUAL OVERRIDE).', '심도 {0}에서 시작합니다(MANUAL OVERRIDE).', '将从深度 {0} 开始（MANUAL OVERRIDE）。'],
   'シンギュラリティミッションを終了しますか？\n記録は残り、弱体化が解けます（リセットされた状態は元に戻りません）。': [
     'End the Singularity Mission?\nYour record is kept and the debuff is lifted (what was reset stays reset).',
     '싱귤래리티 미션을 종료하겠습니까?\n기록은 남고 약화가 풀립니다(초기화된 상태는 원래대로 돌아오지 않습니다).',

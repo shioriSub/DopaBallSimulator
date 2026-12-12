@@ -75,10 +75,12 @@ export const SUPER_DEPTH = 160;
 export const MILLENNIUM_DEPTH = 1000;
 /** TRICENTENNIAL: この深度をクリアする（2026-12-12 に500から変更） */
 export const TRICENTENNIAL_DEPTH = 300;
+/** MANUAL OVERRIDE で、シンギュラリティミッションを記録の何深度手前から始めるか */
+export const SM_START_BACK = 50;
 /** HEAT DEATH: ENTROPY 中のボールの威力（log10。1e35） */
 export const HEAT_DEATH_LOG = 35;
-/** OVERPRODUCTION: 1つのステージで出す過剰複製の数（10M。2026-12-10 に100Kから変更） */
-export const OVERPRODUCTION = 1e7;
+/** OVERPRODUCTION: 1つのステージで出す過剰複製の数（5M。2026-12-10 に100Kから10M、2026-12-12 に5Mへ） */
+export const OVERPRODUCTION = 5e6;
 /** ZERO-DAY EXPLOIT: 装備する ZERO-DAY + の数 */
 export const ZERO_DAY_PLUS_COUNT = 5;
 /** 装備中の ZERO-DAY +（レア度4の + のアドオン）の数 */
@@ -399,7 +401,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     // 2026-12-10: ENTROPY だけから、4つすべてに変更（達成済みのセーブはそのまま）
     id: 'superintelligence', row: 14, name: 'SUPERINTELLIGENCE', desc: tr('すべてのシンギュラリティミッションで深度{0}に到達する', SUPER_DEPTH),
-    reward: { powerExpAdd: 0.1 }, rewardText: tr('ボール威力の指数 +0.1'),
+    // 2026-12-12: 報酬を「ボール威力の指数 +0.1」から、MANUAL OVERRIDE の報酬だったものに変更
+    reward: {}, rewardText: tr('シンギュラリティのとき、プレステージスキルがリセットされない'),
     check: (s) => bestMin(s) >= SUPER_DEPTH,
     progress: (s) => [SM_IDS.filter((id) => best(s, id) >= SUPER_DEPTH).length, SM_IDS.length],
   },
@@ -411,7 +414,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
   {
     id: 'root_access', row: 14, name: 'MANUAL OVERRIDE', desc: tr('シンギュラリティミッション中に、通常ミッションのすべてのレベルを自力でクリアする（プレステージするとやり直し）'), reward: {},
-    rewardText: tr('シンギュラリティのとき、プレステージスキルがリセットされない'),
+    // 2026-12-12: 報酬を「プレステージスキルがリセットされない」（SUPERINTELLIGENCE へ移動）から変更
+    rewardText: tr('シンギュラリティミッションを始めると、そのミッションの記録より{0}浅い深度からスタートする', SM_START_BACK),
     check: (s) => !!s.sing.mission && s.stats.smRunClears >= ALL_MISSION_LEVELS,
     progress: (s) => [s.sing.mission ? Math.min(ALL_MISSION_LEVELS, s.stats.smRunClears) : 0, ALL_MISSION_LEVELS],
   },

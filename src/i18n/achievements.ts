@@ -185,7 +185,6 @@ export default {
     '모든 싱귤래리티 미션에서 심도 {0}에 도달한다',
     '在所有奇点任务中到达深度 {0}',
   ],
-  'ボール威力の指数 +0.1': ['Ball Power exponent +0.1', '볼 위력 지수 +0.1', '球威力指数 +0.1'],
   'シンギュラリティミッション QUARANTINE 中に、1つのステージで過剰複製を2K個出す': [
     'During the Singularity Mission QUARANTINE, produce 2K overflow in one stage',
     '싱귤래리티 미션 QUARANTINE 중에 한 스테이지에서 과잉 복제를 2K개 낸다',
@@ -205,6 +204,11 @@ export default {
     'Prestige skills are not reset by Singularity',
     '싱귤래리티 때 프레스티지 스킬이 초기화되지 않는다',
     '奇点时声望技能不会被重置',
+  ],
+  'シンギュラリティミッションを始めると、そのミッションの記録より{0}浅い深度からスタートする': [
+    'Singularity Missions start {0} depths shallower than that mission\'s record',
+    '싱귤래리티 미션을 시작하면 그 미션의 기록보다 {0} 얕은 심도에서 시작한다',
+    '开始奇点任务时，从比该任务记录浅 {0} 的深度开始',
   ],
   'シンギュラリティミッションをしていないとき、ステージをクリアすると深度が10進む（ボスの深度で止まる）': [
     'Outside Singularity Missions, clearing a stage advances 10 depths (stops at boss depths)',

@@ -127,7 +127,7 @@ describe('深度81〜100のアドオン', () => {
       expect(ov.extras.length).toBe(2);
       expect(one.powerExpAdd).toBeGreaterThan(0);
       for (const k of Object.keys(one) as (keyof Mods)[]) {
-        expect(two[k]).toBeCloseTo(k === 'hitGainCutPct' ? one[k] : one[k] * 2);
+        expect(two[k]).toBeCloseTo(k === 'hitGainCutPct' || k === 'tracePenaltyPct' ? one[k] : one[k] * 2);
       }
     });
     it('一番左にあるとき・左隣が空きのときは何もしない', () => {
@@ -177,7 +177,7 @@ describe('深度81〜100のアドオン', () => {
       expect(items[1].main).toBe(20);
     });
   });
-  it('Daemon: 所持データの4乗根に応じて衝突ごとの威力上昇が増える（% もかかる）', () => {
+  it('Daemon: 所持データの3乗根に応じて衝突ごとの威力上昇が増える（% もかかる）', () => {
     const save = newSave();
     save.addons.unlocked = true;
     const item = newItem(save.addons, 'daemon', 0, makeRng(1), 1);
@@ -185,9 +185,9 @@ describe('深度81〜100のアドオン', () => {
     save.addons.equipped = [item.uid];
     save.data = new Decimal(0);
     expect(currentStats(save).hitGain.toNumber()).toBe(0);
-    save.data = new Decimal(1e12); // 4乗根は 1,000
-    expect(currentStats(save).hitGain).toBeCloseTo(0.05 * 1000);
-    expect(buildStats(emptyLevels(), { ...emptyMods(), heldDataHitGain: 0.05, hitGainPct: 1 }, 1, 0, 1e12).hitGain).toBeCloseTo(100);
+    save.data = new Decimal(1e12); // 3乗根は 10,000
+    expect(currentStats(save).hitGain.toNumber()).toBeCloseTo(0.05 * 1e4, 3);
+    expect(buildStats(emptyLevels(), { ...emptyMods(), heldDataHitGain: 0.05, hitGainPct: 1 }, 1, 0, 1e12).hitGain.toNumber()).toBeCloseTo(1000, 3);
   });
   it('古い Daemon は、ぶれを保ったまま新しい表の値になる', () => {
     const items = [{ uid: 1, id: 'daemon' as const, rarity: 2 as const, main: 2.5 * 0.9, extras: [] }];
@@ -537,18 +537,20 @@ describe('シンギュラリティミッションのステージ', () => {
     const sim = new StageSim(1, stats({}), 500, 3, null, { ballVanish: true });
     sim.layers[0].hp = new Decimal(1e300);
     while (sim.balls.length < 400) sim.balls.push({ ...sim.balls[0], x: 10 + sim.balls.length * 3 });
-    sim.overflow = 300;
+    // 1.5秒で消える数の過剰複製（消える数を変えても通るように）
+    const over = Math.round(1.5 * STARVATION_VANISH_PER_SEC);
+    sim.overflow = over;
     const mult = sim.overflowMult;
     const graceSteps = Math.round(STARVATION_GRACE_SEC * SIM_HZ);
     for (let i = 0; i < graceSteps + SIM_HZ; i++) sim.step(1 / SIM_HZ);
     // 1秒で消える分は全て過剰複製から（フィールドのボールはそのまま）
-    expect(sim.overflow).toBe(300 - STARVATION_VANISH_PER_SEC);
+    expect(sim.overflow).toBe(over - STARVATION_VANISH_PER_SEC);
     expect(sim.balls.length).toBe(400);
     expect(sim.overflowMult).toBeLessThan(mult);
     // 過剰複製がなくなってから、フィールドのボールが減る
     for (let i = 0; i < SIM_HZ; i++) sim.step(1 / SIM_HZ);
     expect(sim.overflow).toBe(0);
-    expect(sim.balls.length).toBe(400 - (2 * STARVATION_VANISH_PER_SEC - 300));
+    expect(sim.balls.length).toBe(400 - (2 * STARVATION_VANISH_PER_SEC - over));
   });
   it('ボールが消えるギミックも、過剰複製が残っていればそちらから先に減る', () => {
     const sim = new StageSim(1, stats({}), 500, 3, null, { gimmick: { ballLossPerSec: 50 } });

@@ -5,7 +5,7 @@
  * 辞典: 作中の用語の説明（glossary.ts）。図鑑のタブは最初から使え、アドオンが解放されるまでは辞典だけを見せる。
  */
 import { tr } from './i18n';
-import { ADDONS, bandText, itemName, mainEffect, PLUS_BONUS, RARITIES, RARITY_COLOR, ROLE_NAME, valuesOf, type AddonDef } from './addons';
+import { ADDONS, bandText, bonusDefs, itemName, mainEffect, RARITIES, RARITY_COLOR, ROLE_NAME, valuesOf, type AddonDef } from './addons';
 import type { SaveData } from './save';
 import { updatesUnlocked } from './singularity';
 import { syncGlossary, TERM_CATS, TERMS } from './glossary';
@@ -16,11 +16,11 @@ let page: CodexPage = 'addon';
 type CodexSub = 'normal' | 'plus';
 let sub: CodexSub = 'normal';
 
-/** レア度ごとの効果の表（+ は2つ目の効果も同じ行に書く） */
+/** レア度ごとの効果の表（2つ目の効果も同じ行に書く） */
 function valueRows(def: AddonDef, plus: boolean): string {
-  const bonus = plus ? PLUS_BONUS[def.id] : undefined;
+  const bonus = bonusDefs(def.id, plus);
   return valuesOf(def.id, plus).map((v, r) => {
-    const text = mainEffect(def.id, plus).text(v) + (bonus ? tr(' ・ {0}', bonus.text(bonus.values[r])) : '');
+    const text = mainEffect(def.id, plus).text(v) + bonus.map((b) => tr(' ・ {0}', b.text(b.values[r]))).join('');
     return `<tr><th style="color:${RARITY_COLOR[r]}">${RARITIES[r]}${plus ? '+' : ''}</th><td>${text}</td></tr>`;
   }).join('');
 }

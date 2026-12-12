@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Decimal } from './big';
 import { checkAchievements, rowDone } from './achievements';
-import { ADDONS, compareItems, EXTRA_BY_ID, INVENTORY_CAP, makeItem, migrateItems, poolFor, rollRarity } from './addons';
+import { ADDONS, compareItems, EXTRA_BY_ID, INVENTORY_CAP, itemLines, itemMods, makeItem, migrateItems, poolFor, rollRarity } from './addons';
 import { SIM_HZ } from './config';
 import { addItem, currentStats, sortItems, dismantle, equip, inventory, merge, modsOf, newItem, unequip } from './inventory';
 import { makeRng } from './rng';
@@ -107,6 +107,25 @@ describe('数値の版の移行', () => {
     migrateItems(v8, 8);
     expect(v8[0].main).toBeCloseTo(12.0);
   });
+  it('版11 → 12: Replicator（+ も）を下げる。ぶれはそのまま、版12のものは変えない', () => {
+    const items = [
+      // 版11の COMMON（0.12）の 110%、+ の ZERO-DAY（0.85）の 90%
+      { uid: 1, id: 'replicator' as const, rarity: 0 as const, main: 0.132, extras: [] },
+      { uid: 2, id: 'replicator' as const, rarity: 4 as const, main: 0.765, plus: true, extras: [] },
+      { uid: 3, id: 'forkbomb' as const, rarity: 0 as const, main: 8, extras: [] },
+    ];
+    migrateItems(items, 11);
+    expect(items[0].main).toBeCloseTo(0.088);
+    expect(items[1].main).toBeCloseTo(0.495);
+    expect(items[2].main).toBeCloseTo(8);
+    const now = [{ uid: 4, id: 'replicator' as const, rarity: 0 as const, main: 0.08, extras: [] }];
+    migrateItems(now, 12);
+    expect(now[0].main).toBeCloseTo(0.08);
+    // 版1（0.10）からのものも、二重にかけずに今の表へ
+    const v1 = [{ uid: 5, id: 'replicator' as const, rarity: 0 as const, main: 0.10, extras: [] }];
+    migrateItems(v1, 1);
+    expect(v1[0].main).toBeCloseTo(0.08);
+  });
 });
 
 describe('持ち物の操作', () => {
@@ -182,10 +201,57 @@ describe('深度41〜60のアドオン', () => {
     expect(st.hitGain).toBeCloseTo(0.1);
     expect(statsWith('overload', { ...emptyLevels(), hitGain: 20 }).hitGain).toBeCloseTo(0.5);
   });
-  it('ForkBomb は増殖数を直接増やす、Heartbleed はデータが手に入らない', () => {
+  it('ForkBomb は増殖数を直接増やし、今のボール数の割合も追加する（+ でなくても）', () => {
     expect(statsWith('forkbomb').split).toBe(1 + 8);
-    expect(statsWith('heartbleed').dataMult).toBe(0);
+    expect(statsWith('forkbomb').replicatorPct).toBeCloseTo(0.06);
+    // ぶれは主効果と同じ（110% なら 2つ目も 110%）、+ は表が別
+    const it110 = { uid: 1, id: 'forkbomb' as const, rarity: 2 as const, main: 18 * 1.1, extras: [] };
+    expect(itemMods(it110).replicatorPct).toBeCloseTo(0.09 * 1.1);
+    expect(itemLines(it110)[0]).toContain('今のボール数の 9.9% を追加');
+    const plus = { uid: 2, id: 'forkbomb' as const, rarity: 4 as const, main: 340, plus: true, extras: [] };
+    expect(itemMods(plus).replicatorPct).toBeCloseTo(0.38);
     expect(statsWith('darkmarket').clearFragments).toBeCloseTo(0.1);
+  });
+  it('Heartbleed: 代償は獲得データ量が10分の1（+ は半分）。半分を切った層へのクリティカル倍率が上がる', () => {
+    const base = statsWith('boost');
+    const st = statsWith('heartbleed');
+    expect(st.dataMult / base.dataMult).toBeCloseTo(0.1);
+    expect(st.halfHpCritMult).toBeCloseTo(st.critMult + 1.0);
+    const plus = { uid: 1, id: 'heartbleed' as const, rarity: 4 as const, main: 1.0 * 1.1, plus: true, extras: [] };
+    const m = itemMods(plus);
+    expect(m.dataCut).toBeCloseTo(0.5);
+    expect(m.halfHpCritMultAdd).toBeCloseTo(20 * 1.1);
+    expect(m.halfHpDoubleCrit).toBeCloseTo(0.48 * 1.1);
+    expect(itemLines(plus)[0]).toContain('獲得データ量が半分');
+    expect(itemLines(plus)[0]).toContain('クリティカルのダメージ倍率 +22倍');
+    // 半分を切ってからのクリティカルは強くなる（必ずクリティカルにして比べる）
+    const dmg = (halfHpCritMultAdd: number) => {
+      const s = buildStats({ ...emptyLevels(), power: 50 }, { ...emptyMods(), critChance: 1, halfHpCritMultAdd }, 1);
+      const sim = new StageSim(1, s, 500, 4);
+      // 壊れない固さにして、半分を切った状態から始める
+      sim.layers[0].max = new Decimal(1e9);
+      sim.layers[0].hp = new Decimal(4e8);
+      const before = sim.layers[0].hp;
+      for (let i = 0; i < SIM_HZ * 3; i++) sim.step(1 / SIM_HZ);
+      return before.sub(sim.layers[0].hp).toNumber();
+    };
+    expect(dmg(3) / dmg(0)).toBeGreaterThan(1.5);
+  });
+  it('Overload: 代償に逆探知速度 +25% も付く', () => {
+    const base = statsWith('boost');
+    expect(statsWith('overload').traceMult / base.traceMult).toBeCloseTo(1.25);
+  });
+  it('DDoS: 上限を超えた初期ボールの50%（+ は100%）が、開始時から過剰複製になる（上限の2倍まで）', () => {
+    const m = itemMods({ uid: 1, id: 'ddos', rarity: 0, main: 1.0, extras: [] });
+    expect(m.startOverflowPct).toBeCloseTo(0.5);
+    expect(itemMods({ uid: 2, id: 'ddos', rarity: 0, main: 6.0, plus: true, extras: [] }).startOverflowPct).toBeCloseTo(1);
+    const sim = (startBalls: number, startOverflowPct: number) =>
+      new StageSim(1, buildStats({ ...emptyLevels(), startBalls: startBalls - 1 }, { ...emptyMods(), startOverflowPct }, 1), 100, 1);
+    expect(sim(160, 0.5).overflow).toBe(30);
+    expect(sim(160, 0.5).balls.length).toBe(100);
+    expect(sim(160, 0).overflow).toBe(0);
+    expect(sim(80, 0.5).overflow).toBe(0);
+    expect(sim(1000, 1).overflow).toBe(200);
   });
   it('ChainReaction はクリティカルのたびに共有の威力を上げる', () => {
     const run = (critChainHits: number) => {

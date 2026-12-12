@@ -6,9 +6,9 @@
  * - シンギュラリティミッション: 強い弱体化を受けて、どこまで深く潜れるかの記録で効果が決まる
  * - アップデート: アドオンにパッチを当てて、レア度が2段階下がった + のアドオンにする
  */
-import { ACHIEVEMENTS, rowDone, SCALING_LAW_MULT } from './achievements';
+import { ACHIEVEMENTS, rowDone, SCALING_LAW_MULT, SM_START_BACK } from './achievements';
 import { D, Decimal, log10 } from './big';
-import { ADDON_BY_ID, hasRoll, mainEffect, makeItem, PLUS_BONUS, ROLL_MAX, ROLL_MIN, valuesOf, type AddonId, type AddonItem, type Rarity } from './addons';
+import { ADDON_BY_ID, bonusDefs, hasRoll, mainEffect, makeItem, ROLL_MAX, ROLL_MIN, valuesOf, type AddonId, type AddonItem, type Rarity } from './addons';
 import { grantZeroDay, inventory } from './inventory';
 import { MISSIONS, recordClear, type MissionId } from './missions';
 import { emptyMods, type Mods } from './mods';
@@ -91,8 +91,8 @@ export function resetSingularity(save: SaveData, rand: () => number = Math.rando
   p.count = 0;
   p.mission = null;
   p.cleared = [];
-  // MANUAL OVERRIDE: プレステージスキルはリセットされない
-  if (!hasAch(save, ACH.rootAccess)) p.nodes = {};
+  // SUPERINTELLIGENCE: プレステージスキルはリセットされない
+  if (!hasAch(save, ACH.superintelligence)) p.nodes = {};
   sg.runKeys = 0;
   sg.bestGainRun = 0;
   sg.sincePrestige = -1;
@@ -277,7 +277,7 @@ export const ENTROPY_EXP = 0.25;
 /** QUARANTINE: 通常のステージの耐久値を、この深度だけ深いものにする（データは元の深度のまま） */
 export const QUARANTINE_HP_DEPTH = 120;
 /** STARVATION（id は deadlock のまま）: 通常のステージの耐久値を、この深度だけ深いものにする */
-export const STARVATION_HP_DEPTH = 100;
+export const STARVATION_HP_DEPTH = 85;
 /** HONEYPOT: 通常のステージの耐久値を、この深度だけ深いものにする */
 export const HONEYPOT_HP_DEPTH = 120;
 /** HONEYPOT: 衝突1回ごとに逆探知ゲージが進む量（満タンが1。逆探知の倍率をかける） */
@@ -346,11 +346,18 @@ export function startSMission(save: SaveData, id: SMissionId, rand: () => number
   if (!canStartSMission(save, id)) return null;
   const result = resetSingularity(save, rand);
   save.sing.mission = id;
+  // MANUAL OVERRIDE: 記録より SM_START_BACK 浅い深度から始める（そこより浅い深度にも戻れる）
+  save.depth = save.maxDepth = smStartDepth(save, id);
   // WARM START・LOADOUT の条件は、ミッションを始めるたびに数え直す
   save.stats.smNodes = 0;
   save.stats.smMissionClears = 0;
   syncPrestige(save);
   return result;
+}
+
+/** シンギュラリティミッションを始めたときの深度（MANUAL OVERRIDE がないときは 1） */
+export function smStartDepth(save: SaveData, id: SMissionId): number {
+  return hasAch(save, ACH.rootAccess) ? Math.max(1, save.sing.best[id] - SM_START_BACK) : 1;
 }
 
 /** 終了: 弱体化が解けるだけで、リセットされた状態は戻らない（記録は残る） */
@@ -537,9 +544,8 @@ export function updatePreview(item: AddonItem): string[] {
   const def = mainEffect(item.id, true);
   const v = valuesOf(item.id, true)[item.rarity - 2];
   const lines = [hasRoll(item.id) ? rangeText(def.text(v * ROLL_MIN), def.text(v * ROLL_MAX)) : def.text(v)];
-  // + だけの2つ目の効果
-  const b = PLUS_BONUS[item.id];
-  if (b) {
+  // 2つ目以降の効果（+ だけのもの、+ でないものにも付くもの）
+  for (const b of bonusDefs(item.id, true)) {
     const bv = b.values[item.rarity - 2];
     lines.push(b.fixed ? b.text(bv) : rangeText(b.text(bv * ROLL_MIN), b.text(bv * ROLL_MAX)));
   }

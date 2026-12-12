@@ -77,7 +77,7 @@ describe('実績の条件（2026-12-09 変更分）', () => {
     expect(byId('superintelligence').check(s)).toBe(true);
   });
 
-  it('16行目（2026-12-10）: 深度1000・ENTROPY 中の威力 1e35・過剰複製10M・ZERO-DAY + を5つ装備', () => {
+  it('16行目（2026-12-10）: 深度1000・ENTROPY 中の威力 1e35・過剰複製5M（2026-12-12 に10Mから）・ZERO-DAY + を5つ装備', () => {
     const s = sm();
     s.maxDepth = 1000;
     expect(byId('absolute_zero').check(s)).toBe(false);
@@ -90,10 +90,10 @@ describe('実績の条件（2026-12-09 変更分）', () => {
     s.stats.entropyPowerLog = 35;
     expect(byId('solitude').check(s)).toBe(true);
 
-    expect(byId('gridlock').desc).toBe('1つのステージで過剰複製を10M個出す');
-    s.stats.maxOverflow = 1e7 - 1;
+    expect(byId('gridlock').desc).toBe('1つのステージで過剰複製を5M個出す');
+    s.stats.maxOverflow = 5e6 - 1;
     expect(byId('gridlock').check(s)).toBe(false);
-    s.stats.maxOverflow = 1e7;
+    s.stats.maxOverflow = 5e6;
     expect(byId('gridlock').check(s)).toBe(true);
 
     const mk = (uid: number, rarity: number, plus: boolean) => ({ uid, id: 'brute', rarity, main: 1, extras: [], plus } as unknown as AddonItem);
@@ -161,7 +161,7 @@ describe('実績の条件（2026-12-09 変更分）', () => {
 });
 
 describe('2026-12-10 の変更', () => {
-  it('Daemon+ は所持データの平方根、Daemon は4乗根（2026-12-10）', () => {
+  it('Daemon+ は所持データの平方根、Daemon は3乗根（2026-12-10。2026-12-12 に4乗根から）', () => {
     const plus = { uid: 1, id: 'daemon', rarity: 2, main: PLUS_VALUES.daemon[2], extras: [], plus: true } as AddonItem;
     const normal = { uid: 2, id: 'daemon', rarity: 2, main: ADDON_BY_ID.daemon.values[2], extras: [] } as AddonItem;
     expect(itemMods(plus).heldDataHitGainSqrt).toBeCloseTo(0.65);
@@ -170,7 +170,7 @@ describe('2026-12-10 の変更', () => {
     expect(itemMods(normal).heldDataHitGain).toBeCloseTo(0.12);
     expect(heldDataHitGain({ ...emptyMods(), ...itemMods(plus) }, 1e20).toNumber()).toBeCloseTo(0.65 * 1e10, -5);
     expect(itemLines(plus)[0]).toContain('平方根 × 0.65');
-    expect(itemLines(normal)[0]).toContain('4乗根 × 0.12');
+    expect(itemLines(normal)[0]).toContain('3乗根 × 0.12');
   });
 
   it('プレステージスキルとプロンプトの説明に今の倍率が付く', () => {
