@@ -75,6 +75,7 @@ export class PrestigePanel {
       </div>
       ${this.autoBox()}
       ${this.message ? `<p class="pr-msg">${this.message}</p>` : ''}
+      <div class="pskill-head"><b>${tr('プレステージスキル')}</b>${tr('キーを使ってスキルを購入しよう（買ったスキルはプレステージしても残ります）')}</div>
       ${skill}
       <div class="pgrid">${cells}</div>`;
 

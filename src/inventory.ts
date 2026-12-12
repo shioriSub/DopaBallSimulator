@@ -33,8 +33,20 @@ export function newItem(
   return makeItem(st.nextUid++, id, rarity, rand, fixedRoll, rollMin, plus);
 }
 
-/** インベントリに入れる。満杯なら自動で分解してフラグメントにする */
-export function addItem(st: AddonState, item: AddonItem): 'added' | 'dismantled' {
+/** 同じ種類の ZERO-DAY を持っているか（+ と通常は別のものとして数える。装備中も含む） */
+export function hasZeroDayOf(st: AddonState, item: AddonItem): boolean {
+  return st.items.some((i) => i.id === item.id && i.rarity === ZERO_DAY && !!i.plus === !!item.plus && i.uid !== item.uid);
+}
+
+/**
+ * インベントリに入れる。満杯なら自動で分解してフラグメントにする。
+ * dupZeroDay（オプション）なら、同じ種類の ZERO-DAY を持っているものもすぐに分解する
+ */
+export function addItem(st: AddonState, item: AddonItem, dupZeroDay = false): 'added' | 'dismantled' | 'duplicate' {
+  if (dupZeroDay && hasZeroDayOf(st, item)) {
+    st.fragments += fragmentsFor(item.rarity, !!item.plus);
+    return 'duplicate';
+  }
   if (inventory(st).length >= st.capacity) {
     st.fragments += fragmentsFor(item.rarity, !!item.plus);
     return 'dismantled';
@@ -93,11 +105,15 @@ export function dismantle(st: AddonState, uid: number): number {
   return got;
 }
 
-/** 指定したレア度以下の、装備していないものをまとめて分解する */
-export function dismantleUpTo(st: AddonState, rarity: Rarity): { count: number; fragments: number } {
+/**
+ * 指定したレア度以下の、装備していないものをまとめて分解する。
+ * keepTimed（オプション）なら、効果時間が残っている時間制限つきのアドオン（Blueprint）は分解しない
+ */
+export function dismantleUpTo(st: AddonState, rarity: Rarity, keepTimed = false): { count: number; fragments: number } {
   let count = 0;
   let fragments = 0;
   for (const i of inventory(st)) {
+    if (keepTimed && i.id === BLUEPRINT && blueprintLeft(i) > 0) continue;
     // + のアドオンは、まとめては分解しない
     if (i.rarity <= rarity && !i.plus) {
       fragments += dismantle(st, i.uid);

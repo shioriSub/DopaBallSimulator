@@ -137,9 +137,9 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .upg .ico { width: 40px; height: 40px; border: 1px solid var(--line); display: grid; place-items: center; background: #06142b; }
 .upg .ico svg { width: 22px; height: 22px; stroke: var(--cyan); fill: none; stroke-width: 1.6; filter: drop-shadow(0 0 4px rgba(63, 224, 255, .7)); }
 .upg .name { font-size: 14px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
-.upg .lv { font-family: var(--num); font-size: 11px; color: var(--cyan); }
-.upg .eff { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.upg .eff b { font-family: var(--num); font-weight: 500; color: var(--text); }
+.upg .lv { font-family: var(--num); font-size: 11px; color: var(--cyan); letter-spacing: .08em; }
+.upg .eff { font-size: 12px; color: var(--muted); margin-top: 2px; letter-spacing: .04em; word-spacing: .15em; }
+.upg .eff b { font-family: var(--num); font-weight: 500; color: var(--text); letter-spacing: .08em; }
 .upg .eff .up { color: var(--cyan); }
 .upg .mile { height: 3px; background: #0b1830; margin-top: 6px; position: relative; }
 .upg .mile i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--blue); }
@@ -377,6 +377,7 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .ms-reward.big { color: var(--gold); }
 .ms-diff.done .ms-reward { color: var(--good); }
 .ms-done { font-size: 10px; color: var(--good); }
+.ms-todo { font-size: 10px; color: var(--muted); }
 .ms-lock { font-size: 10px; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
 .mission.locked { opacity: .55; }
 .mission.locked .ms-head { margin-bottom: 0; }
@@ -418,6 +419,8 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .pr-gain { font-size: 13px; color: var(--text); }
 .pr-gain b { font-family: var(--num); color: #e2c2ff; font-size: 18px; }
 .pr-note { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.pskill-head { margin-top: 10px; font-size: 12px; color: var(--muted); }
+.pskill-head b { color: var(--text); letter-spacing: 1px; margin-right: 6px; }
 .pr-msg { font-size: 12px; color: #ff8fa3; margin: 4px 0; }
 .auto-prestige { flex-wrap: wrap; }
 .auto-prestige .ap-depth { display: flex; align-items: center; gap: 4px; margin-left: auto; }

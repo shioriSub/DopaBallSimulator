@@ -68,7 +68,8 @@ describe('キーとプレステージ', () => {
     expect(s.data.toNumber()).toBe(0);
     expect(s.levels.power).toBe(0);
     expect(s.addons.items.length).toBe(0);
-    expect(s.addons.fragments).toBe(0);
+    // 持っていたフラグメントは消えるが、失ったアドオン（EPIC）を分解したぶんは受け取れる
+    expect(s.addons.fragments).toBe(30);
     expect(s.missions.cleared.packet).toBe(0);
     expect(s.achievements).toContain('first_contact');
     expect(s.stats.totalData.toNumber()).toBe(1e17);

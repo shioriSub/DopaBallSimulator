@@ -28,6 +28,10 @@ export interface Settings {
   otherToasts: boolean;
   /** 実績 BACKLOG の報酬（10分ごとに通常ミッションを自動でクリア）を使うか */
   backlogAuto: boolean;
+  /** 同じ種類の ZERO-DAY（+ と通常は別）を持っているアドオンを手に入れたら、すぐに分解する */
+  dismantleOwnedZeroDay: boolean;
+  /** まとめて分解で、効果時間が残っている時間制限つきのアドオン（Blueprint）は分解しない */
+  bulkKeepTimed: boolean;
   /** 確認メッセージを出すか（オプションの下のほうでまとめて切り替える） */
   /** LEGENDARY 以上のアドオンを分解するとき */
   warnDismantle: boolean;
@@ -133,7 +137,7 @@ export function newSave(): SaveData {
     depth: 1,
     maxDepth: 1,
     levels: emptyLevels(),
-    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, shards: true, theme: 'standard', otherToasts: true, backlogAuto: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
+    settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, shards: true, theme: 'standard', otherToasts: true, backlogAuto: true, dismantleOwnedZeroDay: false, bulkKeepTimed: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
     stats: { totalData: ZERO, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0, bestKeyGain: 0, autopilot: false, smNodes: 0, smMissionClears: 0, bestPlusRarity: -1, quarantineOverflow: 0, smRunClears: 0, entropyPowerLog: 0 },
     achievements: [],
     addons: newAddonState(),

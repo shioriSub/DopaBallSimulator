@@ -66,7 +66,7 @@ export class Sfx {
     const ctx = new Ctor();
     this.ctx = ctx;
     // 音量 → まとめ役のコンプレッサー → リミッター（WAV と合成音で共通）
-    this.master = createMaster(ctx, this.volume);
+    this.master = createMaster(ctx, this.silenced ? 0 : this.volume);
     // 合成音の出口（種類ごとの音量の上限・共通の残響）
     this.synth = createSynthOut(ctx, this.master);
 
@@ -125,7 +125,20 @@ export class Sfx {
 
   setVolume(v: number): void {
     this.volume = v;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+    this.applyGain();
+  }
+
+  /** 暗転ストーリー・アポカリプスの画面が出ている間は効果音を鳴らさない */
+  private silenced = false;
+
+  setSilenced(on: boolean): void {
+    if (this.silenced === on) return;
+    this.silenced = on;
+    this.applyGain();
+  }
+
+  private applyGain(): void {
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.silenced ? 0 : this.volume, this.ctx.currentTime, 0.02);
   }
 
   /** 衝突をためておき、update でまとめて鳴らす。progress は今の層の削れ具合（0〜1） */

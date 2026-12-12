@@ -51,15 +51,15 @@ save.missions.active = null;
 // 自動合成は解放したときオフにしておく（まだ解放していないセーブは、前の既定値のオンを戻す）
 if (!rowDone(save, 4)) save.addons.autoMerge.on = false;
 syncPrestige(save);
-// BACKGROUND TASK: ゲームを閉じている間もアップデートが進む
-if (hasAch(save, ACH.backgroundTask) && save.sing.lastSeen > 0) {
-  const away = Math.max(0, (Date.now() - save.sing.lastSeen) / 1000);
-  if (away > 1) tickUpdates(save, away);
-}
+// BACKGROUND TASK: ゲームを閉じている間もアップデートが進む（終わったものは通知の準備ができてから知らせる）
+const offlineDone = hasAch(save, ACH.backgroundTask) && save.sing.lastSeen > 0
+  ? tickUpdates(save, Math.max(0, (Date.now() - save.sing.lastSeen) / 1000))
+  : [];
 const sfx = new Sfx(getTheme(save.settings.theme));
 sfx.setVolume(save.settings.volume);
 // オプション「実績以外の通知」がオフなら、実績の通知だけ出す
 setToastFilter((kind) => save.settings.otherToasts || ACHIEVEMENT_KINDS.has(kind));
+notifyUpdates(offlineDone);
 // 保存されていたセーブが読み込めなかった（書き換えられているなど）
 if (loadProblem) {
   showToast({
@@ -489,11 +489,12 @@ function onDrop(item: AddonItem): void {
   save.stats.addonDrops++;
   noteItem(save, item);
   const def = ADDON_BY_ID[item.id];
-  const result = addItem(save.addons, item);
+  const result = addItem(save.addons, item, save.settings.dismantleOwnedZeroDay);
   showToast({
     kind: 'ADD-ON DROP',
     title: `${itemName(item)} <span style="color:${RARITY_COLOR[item.rarity]}">[${RARITIES[item.rarity]}]</span>`,
-    body: result === 'dismantled' ? tr('インベントリがいっぱいのため、自動で分解してフラグメントにしました') : undefined,
+    body: result === 'dismantled' ? tr('インベントリがいっぱいのため、自動で分解してフラグメントにしました')
+      : result === 'duplicate' ? tr('同じ種類の ZERO-DAY を持っているため、自動で分解してフラグメントにしました') : undefined,
     color: RARITY_COLOR[item.rarity],
     icon: def.icon,
   });
@@ -537,8 +538,28 @@ function runPrestige(auto: boolean): void {
   firstStory('prestige');
 }
 
-/** DEJA VU の報酬で、もう一度クリアしたことになった通常ミッションを知らせる */
+/** 終わったアップデートを知らせる。知らせた数を返す */
+function notifyUpdates(done: AddonItem[]): number {
+  for (const item of done) {
+    showToast({
+      kind: 'UPDATE COMPLETE', title: `${itemName(item)} <span style="color:${RARITY_COLOR[item.rarity]}">[${RARITIES[item.rarity]}]</span>`,
+      body: tr('アップデートが終わりました。アドオンのタブのアップデート枠から受け取れます'), color: RARITY_COLOR[item.rarity], icon: ADDON_BY_ID[item.id].icon,
+    });
+  }
+  return done.length;
+}
+
+/**
+ * リセットの結果を知らせる: 失ったアドオンの補填のフラグメントと、
+ * DEJA VU の報酬で、もう一度クリアしたことになった通常ミッション
+ */
 function showReplay(result: ResetResult): void {
+  if (result.refund > 0) {
+    showToast({
+      kind: 'ADDON REFUND', title: tr('+{0} フラグメント', Math.floor(result.refund)),
+      body: tr('リセットで失ったアドオン {0} 個を分解したぶんのフラグメントを受け取りました', result.lost), color: '#7dffef',
+    });
+  }
   if (result.replayedLevels === 0) return;
   const got = result.zeroDays.map((i) => tr('{0}（ZERO-DAY）', itemName(i))).join(tr('、'));
   showToast({
@@ -584,14 +605,9 @@ function singTick(dt: number): void {
   if (autoBuyNodes(save) > 0) changed = true;
   // AUTO TOKENIZE
   if (autoTokens(save) > 0) changed = true;
-  // アップデート
-  for (const item of tickUpdates(save, dt)) {
-    showToast({
-      kind: 'UPDATE COMPLETE', title: `${itemName(item)} <span style="color:${RARITY_COLOR[item.rarity]}">[${RARITIES[item.rarity]}]</span>`,
-      body: tr('アップデートが終わりました。アドオンのタブのアップデート枠から受け取れます'), color: RARITY_COLOR[item.rarity], icon: ADDON_BY_ID[item.id].icon,
-    });
-    changed = true;
-  }
+  // アップデート（タブが裏にある間に進めた時間は、表に戻ったときの追いつきから差し引く）
+  if (document.hidden) hiddenTicked += dt;
+  if (notifyUpdates(tickUpdates(save, dt)) > 0) changed = true;
   // CONTAINMENT BREACH の報酬: アップデートの自動化
   const made = runCiCd(save);
   if (made.length > 0) {
@@ -758,6 +774,8 @@ app.ticker.add((ticker) => {
     sfx.update(dt);
   }
 
+  // 暗転ストーリー・アポカリプスの画面が出ている間（閉じて消えていく間は除く）は効果音を鳴らさない
+  sfx.setSilenced(!!document.querySelector('.apocalypse:not(.out)'));
   renderer.update(sim, dt * (slowmo > 0 ? 0.5 : 1));
   ui.updateHud(sim);
 
@@ -806,6 +824,22 @@ if (import.meta.env.DEV) {
   };
 }
 
+/** タブが裏に回った時刻と、その間に実際に進めたアップデートの時間（BACKGROUND TASK の追いつき用） */
+let hiddenAt = 0;
+let hiddenTicked = 0;
+
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) writeSave(save);
+  if (document.hidden) {
+    hiddenAt = Date.now();
+    hiddenTicked = 0;
+    writeSave(save);
+    return;
+  }
+  // BACKGROUND TASK: タブを開いたまま裏に回していた間も、アップデートを進める
+  // （裏のタブはブラウザが描画を止めたり間引いたりするので、進まなかった分をまとめて進める）
+  if (hiddenAt > 0 && hasAch(save, ACH.backgroundTask)) {
+    const away = (Date.now() - hiddenAt) / 1000 - hiddenTicked;
+    if (away > 1 && notifyUpdates(tickUpdates(save, away)) > 0) ui.refreshAll();
+  }
+  hiddenAt = 0;
 });

@@ -310,7 +310,7 @@ export class AddonPanel {
       return this.after();
     }
     if (act === 'bulk') {
-      const r = dismantleUpTo(st, 1);
+      const r = dismantleUpTo(st, 1, this.save.settings.bulkKeepTimed);
       if (r.count > 0) this.note(tr('RARE 以下を {0} 個分解しました（フラグメント +{1}）', r.count, r.fragments));
       return this.after();
     }

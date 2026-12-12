@@ -5,7 +5,7 @@
  * - プレステージミッション: 弱体化を受けたまま深度100のクリアを目指す（報酬は機能の解放）
  */
 import { ACHIEVEMENTS } from './achievements';
-import { compareItems, perks, type AddonItem } from './addons';
+import { compareItems, fragmentsFor, perks, type AddonItem } from './addons';
 import { log10, ZERO } from './big';
 import { grantZeroDay } from './inventory';
 import { MISSIONS, newMissionState, recordClear, syncFormula } from './missions';
@@ -440,6 +440,9 @@ export interface ResetResult {
   replayedLevels: number;
   /** そのときもらった ZERO-DAY */
   zeroDays: AddonItem[];
+  /** リセットで失ったアドオンの数と、その補填として受け取ったフラグメント（分解したときと同じ量） */
+  lost: number;
+  refund: number;
 }
 
 /** プレステージする。もらったキーと、リセットの結果を返す（できないときは null） */
@@ -493,10 +496,14 @@ export function resetRun(save: SaveData, rand: () => number = Math.random, mode:
     if (keepEquipped && st.equipped.includes(i.uid)) return true;
     return i.rarity <= 1 ? keepLow : keepHigh;
   });
+  // 失ったアドオンは、分解したときと同じ量のフラグメントにして次の周回に渡す
+  const lostItems = st.items.filter((i) => !kept.includes(i));
+  const refund = lostItems.reduce((sum, i) => sum + fragmentsFor(i.rarity, !!i.plus), 0);
   st.items = kept.sort(compareItems);
   st.equipped = st.equipped.map((u) => (u !== null && (keepEquipped || keepAll) && kept.some((i) => i.uid === u) ? u : null));
   const keepFrags = (prestige && has(save, 'n24')) || hasAch(save, ACH.tokenizer);
   if (!keepFrags) st.fragments = 0;
+  st.fragments += refund;
 
   // プレステージミッション: オートマトンで作ったものはクリアしたことになる
   for (const id of automatonPMissions(save)) if (!p.cleared.includes(id)) p.cleared.push(id);
@@ -507,7 +514,7 @@ export function resetRun(save: SaveData, rand: () => number = Math.random, mode:
   const before = save.missions.cleared;
   save.missions = newMissionState();
   syncFormula(save.missions);
-  const result: ResetResult = { replayedLevels: 0, zeroDays: [] };
+  const result: ResetResult = { replayedLevels: 0, zeroDays: [], lost: lostItems.length, refund };
   const auto = automatonLevels(save);
   const replay = prestige && pmCleared(save, 'amnesia');
   for (const m of MISSIONS) {

@@ -75,7 +75,8 @@ export class MissionPanel {
           const open = canChallenge(this.save, m.id, diff);
           const isActive = active?.id === m.id && active.diff === diff;
           const reward = m.rewards[i];
-          const state = done ? `<span class="ms-done">${tr('✓ クリア済み')}</span>` : open ? '' : `<span class="ms-lock">${tr('{0} レベル{1}をクリアで解放', LOCK, diff - 1)}</span>`;
+          // 未クリアでも表記を出して、クリアの前後で行の高さが変わらないようにする（続けて押しやすいように）
+          const state = done ? `<span class="ms-done">${tr('✓ クリア済み')}</span>` : open ? `<span class="ms-todo">${tr('未クリア')}</span>` : `<span class="ms-lock">${tr('{0} レベル{1}をクリアで解放', LOCK, diff - 1)}</span>`;
           const btn = isActive
             ? `<button class="mini-btn danger" data-act="abort">${tr('中断')}</button>`
             : `<button class="mini-btn" data-act="start" data-id="${m.id}" data-diff="${diff}" ${open && !active ? '' : 'disabled'}>${done ? tr('再挑戦') : tr('挑戦')}</button>`;

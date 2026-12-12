@@ -305,4 +305,12 @@ export default {
   'バックドアを開いて DOPA RUSH を始める': ['Open the backdoor and start DOPA RUSH', '백도어를 열어 DOPA RUSH 시작', '打开后门，开始 DOPA RUSH'],
   '{0} ステージ突破': ['{0} stages breached', '{0}스테이지 돌파', '突破 {0} 个关卡'],
   '{0} 層破壊': ['{0} layers broken', '{0}층 파괴', '击破 {0} 层'],
+  // リセットの補填・アドオンの自動分解のオプション
+  '+{0} フラグメント': ['+{0} fragments', '+{0} 프래그먼트', '+{0} 碎片'],
+  'リセットで失ったアドオン {0} 個を分解したぶんのフラグメントを受け取りました': ['You received the fragments for dismantling the {0} add-ons lost in the reset', '리셋으로 잃은 애드온 {0}개를 분해한 만큼의 프래그먼트를 받았습니다', '已获得重置中失去的 {0} 个插件分解所得的碎片'],
+  '同じ種類の ZERO-DAY を持っているため、自動で分解してフラグメントにしました': ['You already own a ZERO-DAY of this kind, so it was dismantled into fragments', '같은 종류의 ZERO-DAY를 가지고 있어 자동으로 분해해 프래그먼트로 만들었습니다', '已持有同类 ZERO-DAY，已自动分解为碎片'],
+  'ZERO-DAY を持っている種類の自動分解': ['Auto-dismantle kinds you own as ZERO-DAY', 'ZERO-DAY를 가진 종류 자동 분해', '自动分解已持有 ZERO-DAY 的种类'],
+  '同じ種類の ZERO-DAY を持っているアドオンを手に入れたら、すぐに分解してフラグメントにします（+ と通常のものは別の種類として扱います）': ['When you get an add-on whose kind you already own as a ZERO-DAY, dismantle it into fragments right away (+ and normal count as different kinds)', '같은 종류의 ZERO-DAY를 가진 애드온을 얻으면 바로 분해해 프래그먼트로 만듭니다(+와 일반은 다른 종류로 취급)', '获得已持有同类 ZERO-DAY 的插件时，立即分解为碎片（+ 与普通视为不同种类）'],
+  'まとめて分解で時間制限つきのアドオンを残す': ['Keep time-limited add-ons when bulk dismantling', '일괄 분해 시 시간 제한 애드온 남기기', '批量分解时保留限时插件'],
+  '効果時間が残っている Blueprint は、まとめて分解しても分解しません': ['Blueprints with time remaining are not dismantled by bulk dismantle', '효과 시간이 남은 Blueprint는 일괄 분해해도 분해하지 않습니다', '效果时间尚存的 Blueprint 不会被批量分解'],
 } satisfies Dict;

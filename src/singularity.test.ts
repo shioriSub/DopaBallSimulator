@@ -5,7 +5,7 @@ import { fragmentsFor, PLUS_FRAGMENT_COST, ZERO_DAY } from './addons';
 import { addItem, currentStats, dismantle, dismantleUpTo, inventory, newItem, noteItem, rerollCost, substituteCost } from './inventory';
 import { pfx } from './pfx';
 import {
-  autoBuyNodes, buyNode, doPrestige, keyGain, NODES, nodeCost, nodeLevel, pmCleared, prestigeMults, startPMission, syncPrestige,
+  autoBuyNodes, buyNode, doPrestige, keyGain, NODES, nodeCost, nodeLevel, pmCleared, prestigeMults, resetRun, startPMission, syncPrestige,
 } from './prestige';
 import { makeRng } from './rng';
 import { newSave, type SaveData } from './save';
@@ -117,7 +117,8 @@ describe('シンギュラリティ', () => {
     s.addons.equipped[0] = a.uid;
     doSingularity(s);
     expect(s.addons.items.map((i) => i.uid)).toEqual([a.uid]);
-    expect(s.addons.fragments).toBe(77);
+    // 残したフラグメント 77 ＋ 失った b（RARE）を分解したぶん 10
+    expect(s.addons.fragments).toBe(87);
     expect(s.prestige.nodes.n11).toBe(1);
     s.sing.runKeys = SING_KEYS;
     give(s, ACH.safeHarbor);
@@ -509,6 +510,41 @@ describe('アップデート', () => {
     addItem(st, newItem(st, 'boost', 0, makeRng(9), undefined, undefined, true));
     expect(dismantleUpTo(st, 1).count).toBe(2);
     expect(st.items.map((i) => [i.rarity, !!i.plus])).toEqual([[2, false], [0, true]]);
+  });
+  it('オプションで、まとめて分解は効果時間の残った Blueprint を残す', () => {
+    const s = setup();
+    const st = s.addons;
+    const live = newItem(st, 'blueprint', 1, makeRng(1));
+    const spent = newItem(st, 'blueprint', 1, makeRng(2));
+    addItem(st, live);
+    addItem(st, spent);
+    spent.used = 1e9;
+    expect(dismantleUpTo(st, 1, true).count).toBe(1);
+    expect(st.items.map((i) => i.uid)).toEqual([live.uid]);
+    expect(dismantleUpTo(st, 1, false).count).toBe(1);
+  });
+  it('オプションで、同じ種類の ZERO-DAY を持っているアドオンはすぐに分解する（+ と通常は別）', () => {
+    const s = setup();
+    const st = s.addons;
+    addItem(st, newItem(st, 'boost', 4, makeRng(1)));
+    const f = st.fragments;
+    expect(addItem(st, newItem(st, 'boost', 1, makeRng(2)), true)).toBe('duplicate');
+    expect(st.fragments).toBeGreaterThan(f);
+    expect(addItem(st, newItem(st, 'boost', 1, makeRng(3), undefined, undefined, true), true)).toBe('added');
+    expect(addItem(st, newItem(st, 'miner', 1, makeRng(4)), true)).toBe('added');
+    expect(addItem(st, newItem(st, 'boost', 1, makeRng(5)), false)).toBe('added');
+  });
+  it('リセットで失ったアドオンは、分解したぶんのフラグメントとして受け取れる', () => {
+    const s = setup();
+    const st = s.addons;
+    addItem(st, newItem(st, 'boost', 2, makeRng(1)));
+    addItem(st, newItem(st, 'miner', 0, makeRng(2), undefined, undefined, true));
+    st.fragments = 5;
+    const expected = fragmentsFor(2) + fragmentsFor(0, true);
+    const r = resetRun(s, makeRng(3), 'singularity');
+    expect(st.items.length).toBe(0);
+    expect(r).toMatchObject({ lost: 2, refund: expected });
+    expect(st.fragments).toBe(expected);
   });
   it('CI/CD: 5秒以内にアップデートが終わるなら、インベントリのものをすぐに + にする', () => {
     const s = setup();

@@ -594,6 +594,11 @@ export class Ui {
       toggle(tr('BACKLOG の自動クリア'), tr('10分ごとに、一番上の未クリアの通常ミッションをクリアした状態にします（オフの間はタイマーも止まります）'), () => s.backlogAuto, (v) => (s.backlogAuto = v));
     }
 
+    if (this.save.addons.unlocked) {
+      toggle(tr('ZERO-DAY を持っている種類の自動分解'), tr('同じ種類の ZERO-DAY を持っているアドオンを手に入れたら、すぐに分解してフラグメントにします（+ と通常のものは別の種類として扱います）'), () => s.dismantleOwnedZeroDay, (v) => (s.dismantleOwnedZeroDay = v));
+      toggle(tr('まとめて分解で時間制限つきのアドオンを残す'), tr('効果時間が残っている Blueprint は、まとめて分解しても分解しません'), () => s.bulkKeepTimed, (v) => (s.bulkKeepTimed = v));
+    }
+
     const vol = document.createElement('div');
     vol.className = 'option';
     vol.innerHTML = `<div>${tr('音量')}<small>${tr('効果音の大きさ')}</small></div><input type="range" min="0" max="100" value="${Math.round(s.volume * 100)}">`;
