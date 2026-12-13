@@ -32,6 +32,8 @@ export interface MissionHandlers {
 
 export class MissionPanel {
   private sub: SubTab = 'normal';
+  /** ヒントを開いているシンギュラリティミッション（描き直しても開いたままにする） */
+  private readonly hintOpen = new Set<string>();
 
   constructor(
     private readonly save: SaveData,
@@ -147,6 +149,10 @@ export class MissionPanel {
       ].join('\n');
       if (!this.save.settings.warnSingularity || confirm(msg)) this.h.startSMission(def.id);
     }));
+    this.root.querySelectorAll<HTMLDetailsElement>('details[data-hint]').forEach((d) => d.addEventListener('toggle', () => {
+      if (d.open) this.hintOpen.add(d.dataset.hint!);
+      else this.hintOpen.delete(d.dataset.hint!);
+    }));
     this.root.querySelectorAll<HTMLButtonElement>('[data-act="sm-end"]').forEach((b) => b.addEventListener('click', () => {
       if (confirm(tr('シンギュラリティミッションを終了しますか？\n記録は残り、弱体化が解けます（リセットされた状態は元に戻りません）。'))) this.h.endSMission();
     }));
@@ -177,7 +183,8 @@ export class MissionPanel {
           <div><div class="ms-name">${m.name}<span>${m.sub}</span></div>
             <div class="ms-desc">${tr('弱体化: {0}', m.debuff)}</div>
             <div class="ms-reward">${tr('効果: {0}', m.effect(smDepth(s, m.id)))}</div>
-            <div class="ms-lock">${tr('記録: 深度{0} ・ コンピュート {1} / {2}{3}', best, Math.min(COMPUTE_PER_MISSION, Math.floor(best / 10)), COMPUTE_PER_MISSION, isActive ? tr('（挑戦中）') : '')}</div></div>
+            <div class="ms-lock">${tr('記録: 深度{0} ・ コンピュート {1} / {2}{3}', best, Math.min(COMPUTE_PER_MISSION, Math.floor(best / 10)), COMPUTE_PER_MISSION, isActive ? tr('（挑戦中）') : '')}</div>
+            <details class="sm-hint" data-hint="${m.id}"${this.hintOpen.has(m.id) ? ' open' : ''}><summary>${tr('攻略のヒント（押すと表示）')}</summary><p>${m.hint}</p></details></div>
           <div class="pm-btn">${btn}</div>
         </div>
       </div>`;

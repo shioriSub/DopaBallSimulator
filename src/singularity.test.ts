@@ -5,7 +5,7 @@ import { fragmentsFor, PLUS_FRAGMENT_COST, ZERO_DAY } from './addons';
 import { addItem, currentStats, dismantle, dismantleUpTo, inventory, newItem, noteItem, rerollCost, substituteCost } from './inventory';
 import { pfx } from './pfx';
 import {
-  autoBuyNodes, buyNode, doPrestige, keyGain, NODES, nodeCost, nodeLevel, pmCleared, prestigeMults, resetRun, startPMission, syncPrestige,
+  applyAutomaton, autoBuyNodes, buyNode, doPrestige, keyGain, NODES, nodeCost, nodeLevel, pmCleared, prestigeMults, resetRun, startPMission, syncPrestige,
 } from './prestige';
 import { makeRng } from './rng';
 import { newSave, type SaveData } from './save';
@@ -294,6 +294,23 @@ describe('オートマトンとコンピュート', () => {
     s.maxDepth = 101;
     doPrestige(s);
     expect(s.missions.cleared.packet).toBe(5);
+  });
+  it('applyAutomaton: 作った直後（と読み込んだとき）にも、作ったミッションをクリアしたことにする。挑戦中のプレステージミッションは除く', () => {
+    const s = fresh();
+    give(s, ACH.eventHorizon);
+    s.sing.best.entropy = 100;
+    s.addons.unlocked = true;
+    for (let i = 0; i < 3; i++) buildNormalAutomaton(s, 'packet');
+    buildPMissionAutomaton(s, 'narrow');
+    buildPMissionAutomaton(s, 'thin');
+    s.prestige.mission = 'thin';
+    const r = applyAutomaton(s, makeRng(1));
+    expect(r.replayedLevels).toBe(3);
+    expect(s.missions.cleared.packet).toBe(3);
+    expect(pmCleared(s, 'narrow')).toBe(true);
+    expect(pmCleared(s, 'thin')).toBe(false);
+    // 2回目は何も起きない
+    expect(applyAutomaton(s, makeRng(2)).replayedLevels).toBe(0);
   });
   it('BACKLOG: 一番上の未クリアのレベルをクリアした状態にする（まだ解放されていないミッションも対象）', () => {
     const s = fresh();

@@ -156,4 +156,10 @@ export default {
   ],
   '挑戦中（深度100をクリアすると達成）': ['In progress (clear Depth 100 to complete)', '도전 중(심도 100을 클리어하면 달성)', '挑战中（通关深度 100 即达成）'],
   '未クリア': ['Not cleared', '미클리어', '未通关'],
+  // シンギュラリティミッションの攻略のヒント
+  '攻略のヒント（押すと表示）': ['Strategy hint (click to show)', '공략 힌트(누르면 표시)', '攻略提示（点击显示）'],
+  'とにかくボールの威力を上げる手段を確保しよう。圧縮の使用や、アドオンの倍率をよく吟味しよう。': ['Above all, secure ways to raise Ball Power. Weigh up Compression and your add-on multipliers carefully.', '무엇보다 볼 위력을 올릴 수단을 확보하자. 압축 사용이나 애드온 배율을 잘 따져 보자.', '总之要确保提升球威力的手段。仔细斟酌压缩的使用和插件的倍率吧。'],
+  'ふつうの方法では深度1のファイアウォール1枚すら壊せない。ファイアウォールを壊さずにデータを集める方法を探そう。': ['The usual approach can\'t break even one firewall at depth 1. Look for ways to collect data without breaking firewalls.', '평범한 방법으로는 심도 1의 방화벽 1장조차 부술 수 없다. 방화벽을 부수지 않고 데이터를 모으는 방법을 찾아보자.', '常规方法连深度 1 的一层防火墙都无法击破。去寻找不击破防火墙也能收集数据的方法吧。'],
+  'ボールが大量に消えていく。それに対抗するため、ボールを増やす手段をフル活用しよう。': ['Balls vanish in huge numbers. Make full use of every way to increase your balls to keep up.', '볼이 대량으로 사라져 간다. 이에 맞서기 위해 볼을 늘리는 수단을 총동원하자.', '球会大量消失。为了与之抗衡，充分利用增加球数的手段吧。'],
+  '少ないボールでも火力を出せる手段を確保しよう。逆探知ゲージを回復する手段を探すのもよい。': ['Secure ways to deal damage even with few balls. Looking for ways to lower the trace gauge helps too.', '적은 볼로도 화력을 낼 수 있는 수단을 확보하자. 역탐지 게이지를 회복하는 수단을 찾는 것도 좋다.', '确保即使球少也能打出火力的手段。寻找恢复反追踪槽的方法也不错。'],
 } satisfies Dict;

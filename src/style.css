@@ -447,6 +447,9 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .pnode.owned.more { cursor: pointer; }
 .pnode:nth-child(n+13) { border-style: dashed; }
 .pmission .pm-btn { margin-left: auto; }
+.sm-hint { margin-top: 4px; font-size: 11px; }
+.sm-hint summary { cursor: pointer; color: var(--cyan); width: fit-content; user-select: none; }
+.sm-hint p { margin: 4px 0 0; padding: 6px 8px; border-left: 2px solid var(--cyan); background: rgba(63, 224, 255, .06); color: var(--text); line-height: 1.5; }
 .pmission.active { border-color: #c58bff; }
 .pmission .ms-ico { border-color: #c58bff; }
 .pmission .ms-ico svg { stroke: #c58bff; }

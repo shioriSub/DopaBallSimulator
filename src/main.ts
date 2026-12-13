@@ -14,7 +14,7 @@ import { MISSION_BY_ID, missionStage, recordClear, canChallenge, type MissionId 
 import type { PMissionId } from './prestige';
 import { pfx } from './pfx';
 import {
-  abortPMission, autoBuyNodes, buyNode, checkPMissionClear, doPrestige, keyGain, pmCleared, shouldAutoPrestige, startPMission, syncPrestige,
+  abortPMission, applyAutomaton, autoBuyNodes, buyNode, checkPMissionClear, doPrestige, keyGain, pmCleared, shouldAutoPrestige, startPMission, syncPrestige,
   type ResetResult,
 } from './prestige';
 import {
@@ -50,6 +50,8 @@ if (!isThemeId(save.settings.theme) || !isThemeAvailable(save.settings.theme)) s
 save.missions.active = null;
 // 自動合成は解放したときオフにしておく（まだ解放していないセーブは、前の既定値のオンを戻す）
 if (!rowDone(save, 4)) save.addons.autoMerge.on = false;
+// オートマトンを作ったのに、まだクリアしたことになっていないミッション（前の版のセーブ）を反映する
+const automatonOnLoad = applyAutomaton(save);
 syncPrestige(save);
 // BACKGROUND TASK: ゲームを閉じている間もアップデートが進む（終わったものは通知の準備ができてから知らせる）
 const offlineDone = hasAch(save, ACH.backgroundTask) && save.sing.lastSeen > 0
@@ -60,6 +62,13 @@ sfx.setVolume(save.settings.volume);
 // オプション「実績以外の通知」がオフなら、実績の通知だけ出す
 setToastFilter((kind) => save.settings.otherToasts || ACHIEVEMENT_KINDS.has(kind));
 notifyUpdates(offlineDone);
+if (automatonOnLoad.replayedLevels > 0) {
+  const got = automatonOnLoad.zeroDays.map((i) => tr('{0}（ZERO-DAY）', itemName(i))).join(tr('、'));
+  showToast({
+    kind: 'MISSION REPLAY', title: tr('通常ミッション {0} レベル分をクリア済みに', automatonOnLoad.replayedLevels),
+    body: got ? tr('報酬: {0}', got) : undefined, color: '#9fffd8',
+  });
+}
 // 保存されていたセーブが読み込めなかった（書き換えられているなど）
 if (loadProblem) {
   showToast({
@@ -302,6 +311,9 @@ const ui = new Ui(save, {
     const err = kind === 'normal' ? buildNormalAutomaton(save, id as MissionId) : buildPMissionAutomaton(save, id as PMissionId);
     if (err) return err;
     sfx.buy();
+    // 作った瞬間に、そのミッションをクリアしたことにする
+    showReplay(applyAutomaton(save));
+    sim.stats = stageStats();
     ui.refreshAll();
     writeSave(save);
     return null;

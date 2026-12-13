@@ -8,7 +8,7 @@ import { ACHIEVEMENTS } from './achievements';
 import { compareItems, fragmentsFor, perks, type AddonItem } from './addons';
 import { log10, ZERO } from './big';
 import { grantZeroDay } from './inventory';
-import { MISSIONS, newMissionState, recordClear, syncFormula } from './missions';
+import { MISSIONS, newMissionState, recordClear, syncFormula, type MissionId } from './missions';
 import { addMods, emptyMods, type Mods } from './mods';
 import { BASE_PFX, pfx } from './pfx';
 import type { SaveData } from './save';
@@ -505,9 +505,6 @@ export function resetRun(save: SaveData, rand: () => number = Math.random, mode:
   if (!keepFrags) st.fragments = 0;
   st.fragments += refund;
 
-  // プレステージミッション: オートマトンで作ったものはクリアしたことになる
-  for (const id of automatonPMissions(save)) if (!p.cleared.includes(id)) p.cleared.push(id);
-
   // 通常ミッション: いったんすべて未クリアに戻す。DEJA VU の報酬（プレステージのとき）があれば、
   // クリアしていたレベルを順にもう一度クリアしたことにして、報酬（ZERO-DAY も）を受け取り直す。
   // オートマトンで作ったレベルも同じようにクリアしたことになる
@@ -515,11 +512,16 @@ export function resetRun(save: SaveData, rand: () => number = Math.random, mode:
   save.missions = newMissionState();
   syncFormula(save.missions);
   const result: ResetResult = { replayedLevels: 0, zeroDays: [], lost: lostItems.length, refund };
-  const auto = automatonLevels(save);
-  const replay = prestige && pmCleared(save, 'amnesia');
+  if (prestige && pmCleared(save, 'amnesia')) clearUpTo(save, before, result, rand);
+  // オートマトンで作ったものはクリアしたことになる
+  applyAutomaton(save, rand, result);
+  return result;
+}
+
+/** 通常ミッションを、レベル1から upTo[id] まで順にクリアしたことにして、報酬（ZERO-DAY も）を受け取る */
+function clearUpTo(save: SaveData, upTo: Partial<Record<MissionId, number>>, result: ResetResult, rand: () => number): void {
   for (const m of MISSIONS) {
-    const upTo = Math.max(auto[m.id] ?? 0, replay ? before[m.id] : 0);
-    for (let d = 1; d <= upTo; d++) {
+    for (let d = 1; d <= (upTo[m.id] ?? 0); d++) {
       const reward = recordClear(save, m.id, d);
       if (!reward) continue;
       result.replayedLevels++;
@@ -529,5 +531,24 @@ export function resetRun(save: SaveData, rand: () => number = Math.random, mode:
       }
     }
   }
+}
+
+/**
+ * オートマトンで作ったミッションを、クリアしたことにする（作ったとき・リセットのとき・読み込んだとき）。
+ * 挑戦中のプレステージミッションは、終わるまでそのままにする（次のリセットでクリアになる）
+ */
+export function applyAutomaton(
+  save: SaveData, rand: () => number = Math.random,
+  result: ResetResult = { replayedLevels: 0, zeroDays: [], lost: 0, refund: 0 },
+): ResetResult {
+  const p = save.prestige;
+  let pm = false;
+  for (const id of automatonPMissions(save)) {
+    if (p.cleared.includes(id) || p.mission === id) continue;
+    p.cleared.push(id);
+    pm = true;
+  }
+  clearUpTo(save, automatonLevels(save), result, rand);
+  if (pm) syncPrestige(save);
   return result;
 }

@@ -269,6 +269,8 @@ export interface SMissionDef {
   debuff: string;
   /** 効果の説明（d = 効果に使う深度） */
   effect(d: number): string;
+  /** 攻略のヒント（ミッションの画面で、押したときだけ出す） */
+  hint: string;
   icon: string;
 }
 
@@ -294,6 +296,7 @@ export const SMISSIONS: SMissionDef[] = [
     id: 'entropy', name: 'ENTROPY', sub: tr('エントロピー'),
     debuff: tr('ダメージが {0} 乗になる（クリティカルや層への倍率をかけたあとの、最終的なダメージにかかる）', ENTROPY_EXP),
     effect: (d) => tr('ボール威力 ×(1 + {0})² = ×{1}', d, fmtBig((1 + d) ** 2)),
+    hint: tr('とにかくボールの威力を上げる手段を確保しよう。圧縮の使用や、アドオンの倍率をよく吟味しよう。'),
     icon: '<path d="M4 18c3-8 5 4 8-4s5 4 8-6"/><circle cx="6" cy="6" r="1.5"/><circle cx="18" cy="19" r="1.5"/>',
   },
   {
@@ -301,18 +304,21 @@ export const SMISSIONS: SMissionDef[] = [
     // 弱体化は通常のステージだけ（通常ミッションのステージは変わらない）
     debuff: tr('ファイアウォールが {0} 枚（ボス戦は {1} 枚、通常ミッションは {0} 枚）になるが、耐久値が{2}階層分深いものになる', QUARANTINE_LAYERS, QUARANTINE_BOSS_LAYERS, QUARANTINE_HP_DEPTH),
     effect: (d) => tr('初期ボール数 +{0} 個、増殖数 +{1} 個', d, Math.floor(d / 10)),
+    hint: tr('ふつうの方法では深度1のファイアウォール1枚すら壊せない。ファイアウォールを壊さずにデータを集める方法を探そう。'),
     icon: '<rect x="4" y="4" width="16" height="16"/><circle cx="12" cy="12" r="3"/><path d="M4 9h3M17 15h3"/>',
   },
   {
     id: 'deadlock', name: 'STARVATION', sub: tr('資源枯渇'),
     debuff: tr('毎秒{0}個のボールが消え、ファイアウォールの耐久値が{1}階層分深いものになる', STARVATION_VANISH_PER_SEC, STARVATION_HP_DEPTH),
     effect: (d) => tr('データで買う強化のレベル1つごとに、獲得データ量 +{0}%', fmtPct(d / 100)),
+    hint: tr('ボールが大量に消えていく。それに対抗するため、ボールを増やす手段をフル活用しよう。'),
     icon: '<circle cx="8" cy="12" r="4"/><circle cx="16" cy="12" r="4"/><path d="M8 8l8 8M16 8l-8 8"/>',
   },
   {
     id: 'honeypot', name: 'HONEYPOT', sub: tr('ハニーポット'),
     debuff: tr('ボールがファイアウォールに当たるたびに逆探知ゲージが{0}%進む。ファイアウォールの耐久値が{1}層分深いものになる', HONEYPOT_TRACE_PER_HIT * 100, HONEYPOT_HP_DEPTH),
     effect: (d) => tr('アップデートの速度 +{0}%', d),
+    hint: tr('少ないボールでも火力を出せる手段を確保しよう。逆探知ゲージを回復する手段を探すのもよい。'),
     icon: '<path d="M7 7h10l2 4-2 9H7l-2-9z"/><path d="M9 4h6M12 11v5"/>',
   },
 ];
