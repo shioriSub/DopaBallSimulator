@@ -212,6 +212,7 @@ export const asmr: ThemePack<'asmr'> = {
       shake: 0.35, flash: 0.35, ring: 0.7, shardCount: 0.6, shardGlint: 0, light: CREAM,
       hitLightRatio: 0, particleAspect: 1, particleAlign: false,
     },
+    vault: 'chest',
     labels: { breach: 'KNOCK', clear: 'STAGE CLEAR', rush: 'DOPA RUSH!', rushSub: 'BACKDOOR OPEN' },
   },
   sound: {

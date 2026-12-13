@@ -7,6 +7,7 @@
  *   アドオンや実績の説明などはモジュールを読み込んだときに作るので、言語を切り替えたらページを読み込み直す
  */
 import { DICT } from './i18n/index';
+import { IS_BETA } from './features';
 
 export type Lang = 'ja' | 'en' | 'ko' | 'zh';
 
@@ -99,7 +100,7 @@ export function applyStaticText(root: ParentNode = document): void {
     });
   }
   document.documentElement.lang = HTML_LANG[current];
-  document.title = tr('ドパボールシミュレーター');
+  document.title = (IS_BETA ? '[BETA] ' : '') + tr('ドパボールシミュレーター');
   loadFont(current);
   if (current === 'ko' || current === 'zh') {
     const root = document.documentElement.style;

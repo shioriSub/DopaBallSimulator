@@ -29,7 +29,7 @@ export const standard: ThemePack<'standard'> = {
     shardTint: (accent) => mixColor(accent, 0xffffff, 0.55),
     popupGlow: 0x3fe0ff,
     fx: { hitCount: 1, burst: 1, speed: 1, gravity: 1, particleSize: 1, shake: 1, flash: 1, ring: 1, shardCount: 1, shardGlint: 1, light: 0xffffff, hitLightRatio: 0, particleAspect: 1, particleAlign: false },
-    labels: { breach: 'BREACH!', clear: 'STAGE CLEAR', rush: 'DOPA RUSH!', rushSub: 'BACKDOOR OPEN' },
+    labels: { breach: 'BREACH!', clear: 'ACCESS GRANTED', rush: 'DOPA RUSH!', rushSub: 'BACKDOOR OPEN' },
   },
   sound: {
     hit: playHit,

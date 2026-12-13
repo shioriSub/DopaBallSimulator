@@ -291,6 +291,16 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .logo.big { font-size: 34px; line-height: 1.25; }
 .start-box p { color: var(--muted); font-size: 14px; line-height: 1.8; }
 .start-box .note { font-size: 11px; }
+/* 開始画面の図: ウイルス → ファイアウォール → 個人情報（保管庫） */
+.intro-map { display: flex; align-items: center; gap: 10px; }
+.im-step { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 84px; }
+.im-step svg { width: 44px; height: 44px; fill: none; stroke: var(--cyan); stroke-width: 2; filter: drop-shadow(0 0 5px rgba(63, 224, 255, .6)); }
+.im-step:first-child svg { fill: var(--cyan); stroke: none; }
+.im-fw svg { stroke: var(--blue); fill: rgba(47, 139, 255, .25); }
+.im-db svg { stroke: #9fffd8; filter: drop-shadow(0 0 6px rgba(159, 255, 216, .7)); }
+.im-step span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.im-arrow { color: var(--muted); font-size: 11px; margin-bottom: 18px; animation: im-flow 1.4s ease-in-out infinite; }
+@keyframes im-flow { 0%, 100% { opacity: .3; transform: translateX(-2px); } 50% { opacity: 1; transform: translateX(2px); } }
 .start-btn {
   font-size: 16px; font-weight: 700; padding: 14px 36px; color: #fff;
   background: linear-gradient(180deg, rgba(47, 139, 255, .55), rgba(26, 79, 214, .3));
@@ -598,4 +608,11 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .rush-summary .rush-data { font: 700 15px Orbitron, sans-serif; color: #9fffd8; }
 @media (prefers-reduced-motion: reduce) {
   .backdoor, .rush-edge, .rush-combo.bump { animation: none; }
+}
+
+/* クリアの演出で、流れ出した個人情報が所持データに届いたとき */
+.data-pulse { animation: data-pulse .5s ease-out; transform-origin: right center; }
+@keyframes data-pulse {
+  0% { color: #9fffd8; text-shadow: 0 0 12px rgba(159, 255, 216, .9); transform: scale(1.12); }
+  100% { text-shadow: none; transform: scale(1); }
 }

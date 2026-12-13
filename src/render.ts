@@ -10,6 +10,7 @@ import { formatNum } from './format';
 import { hpRatio, type StageSim } from './sim';
 import { canvas } from './themes/textures';
 import type { ThemePack, VisualSkin } from './themes/types';
+import { drawVaultBody, drawVaultLid, drawVaultLock, VAULT_H, VAULT_W, type VaultColors } from './vault';
 import { mixColor } from './zone';
 
 export interface FxSettings {
@@ -61,6 +62,32 @@ const SHARDS_PER_BREAK = 26;
 const SHARD_BUDGET = 90;
 const SHARD_REFILL = 70;
 const FONT = `Orbitron, ${bodyFont()}, sans-serif`;
+/** 最後のファイアウォールの下の辺から、保管庫の口までの間 */
+const VAULT_GAP = 34;
+/** 吸い込まれたあとに流れ出す、伏せ字の個人情報（# は数字に置き換える） */
+const LEAKS = [
+  'NAME: ●●●● ●●●', 'TEL: 090-●●●●-####', 'CARD: ●●●● ●●●● ●●●● ####', 'MAIL: ●●●●●@●●●.com',
+  'PASS: ********', 'ADDR: ●●-●●-##', 'ID: #######', 'BIRTH: 19##/●●/●●',
+];
+
+/** 流れ出す個人情報の文字（保管庫の口から、画面の右上の所持データのほうへ飛ぶ） */
+interface Leak {
+  t: Text;
+  x0: number;
+  y0: number;
+  /** 飛び始めるまで・飛ぶ時間（秒） */
+  wait: number;
+  dur: number;
+  age: number;
+  done: boolean;
+}
+
+/** クリアの演出の進み具合（dur 秒で、錠が外れる → ボールが吸い込まれる → 個人情報が流れ出す） */
+interface ClearFx {
+  t: number;
+  dur: number;
+  opened: boolean;
+}
 
 /** テーマごとのテクスチャ（一度作ったら使い回す） */
 interface ThemeTextures {
@@ -99,6 +126,21 @@ export class FieldRenderer {
   /** ボールごとの最近の位置 [x0, y0, x1, y1, …]（新しい順） */
   private trailHist: number[][] = [];
   private readonly fxBox = new Container();
+  /** データの保管庫（最後のファイアウォールの下） */
+  private readonly vaultBox = new Container();
+  private readonly vaultGlow = new Graphics();
+  private readonly vaultBody = new Graphics();
+  private readonly vaultLid = new Graphics();
+  private readonly vaultLock = new Graphics();
+  private readonly vaultLabel: Text;
+  /** 保管庫の口の y（ワールド座標）。ステージを始めるときに決める */
+  private vaultY = 0;
+  /** 保管庫を描いたときの色（変わったときだけ描き直す） */
+  private vaultKey = '';
+  private clearFx: ClearFx | null = null;
+  private leaks: Leak[] = [];
+  /** 流れ出した個人情報が所持データに届いたとき（画面の数字を光らせる） */
+  onLeak: (() => void) | null = null;
   private particles: Particle[] = [];
   private rings: Ring[] = [];
   private shards: Shard[] = [];
@@ -140,7 +182,10 @@ export class FieldRenderer {
 
     const content = new Container();
     content.addChild(this.bg, this.grid, this.world, this.screenBox);
-    this.world.addChild(this.layerBox, this.fxBox, this.trailBox, this.ballBox);
+    this.vaultLabel = new Text({ text: 'CUSTOMER DATA', style: { fontFamily: FONT, fontSize: 8, fontWeight: '700', fill: 0xd6ecff } });
+    this.vaultLabel.anchor.set(0.5, 0);
+    this.vaultBox.addChild(this.vaultGlow, this.vaultBody, this.vaultLid, this.vaultLock, this.vaultLabel);
+    this.world.addChild(this.layerBox, this.vaultBox, this.fxBox, this.trailBox, this.ballBox);
     this.screenBox.addChild(this.danger, this.flashG);
     // はみ出した演出（揺れなど）を切り取る
     const maskG = new Graphics().rect(0, 0, FIELD_W, FIELD_H).fill({ color: 0xffffff });
@@ -191,6 +236,7 @@ export class FieldRenderer {
       p.life = 0;
       p.s.visible = false;
     }
+    this.vaultKey = '';
     this.trailHist = [];
     for (const list of this.trailSprites) for (const s of list) s.destroy();
     this.trailSprites = [];
@@ -228,6 +274,12 @@ export class FieldRenderer {
     });
     this.camY = 0;
     this.trailHist = [];
+    // 保管庫は最後のファイアウォールの下に置き、錠をかけ直す
+    const last = sim.layers[sim.layers.length - 1];
+    this.vaultY = (last ? last.y : 0) + LAYER_THICK + VAULT_GAP;
+    this.clearFx = null;
+    for (const l of this.leaks) { l.done = true; l.t.visible = false; }
+    this.ballBox.visible = this.trailBox.visible = true;
   }
 
   /** 毎フレームの描画 */
@@ -239,7 +291,9 @@ export class FieldRenderer {
 
     // カメラは今の層を追いかけて下へスクロールする
     const idx = Math.min(sim.cur, sim.layers.length - 1);
-    const target = Math.max(0, sim.layers[idx].y - FIELD_H * 0.62);
+    // クリアの演出の間は、保管庫が見えるように少しだけ下へ
+    const lower = this.clearFx ? 40 * Math.min(1, this.clearFx.t / (this.clearFx.dur * 0.3)) : 0;
+    const target = Math.max(0, sim.layers[idx].y - FIELD_H * 0.62 + lower);
     this.camY += (target - this.camY) * Math.min(1, dt * 4);
     const shake = fx.shake ? this.shake : 0;
     this.world.x = (Math.random() - 0.5) * shake;
@@ -249,8 +303,11 @@ export class FieldRenderer {
     this.shake *= Math.pow(0.002, dt);
 
     this.drawLayers(sim, accent, dt);
+    if (this.clearFx) this.clearFx.t += dt;
+    this.drawVault(accent);
     this.drawTrails(sim);
     this.drawBalls(sim, accent);
+    this.updateClear(dt);
     this.updateFx(dt);
 
     // 逆探知が残り少ないときの赤い点滅（強い点滅は避け、ゆっくり脈打つ）
@@ -318,6 +375,7 @@ export class FieldRenderer {
     const tint = this.skin.ballTint(accent);
     const size = (BALL_R * 2 * 24) / 10;
     const animate = this.skin.animateBall;
+    const fx = this.clearFx;
     for (let i = 0; i < this.balls.length; i++) {
       const s = this.balls[i];
       if (i >= n) { s.visible = false; continue; }
@@ -327,6 +385,17 @@ export class FieldRenderer {
       s.width = s.height = size;
       s.tint = tint;
       if (animate) animate(s, i, this.time);
+      if (!fx) continue;
+      // クリアの演出: ボールが保管庫の口へ吸い込まれる（ボールごとに少しずつ遅らせ、渦を巻くように曲げる）
+      const delay = ((i * 0.6180339) % 1) * 0.3;
+      const k = Math.max(0, Math.min(1, (fx.t / fx.dur - 0.12 - delay) / 0.38));
+      if (k >= 1) { s.visible = false; continue; }
+      const e = k * k * (3 - 2 * k);
+      const mx = FIELD_W / 2;
+      const my = this.vaultY;
+      const swirl = Math.sin(e * Math.PI) * 26 * (i % 2 === 0 ? 1 : -1);
+      s.position.set(b.x + (mx - b.x) * e + swirl, b.y + (my - b.y) * e);
+      s.width = s.height = size * (1 - 0.75 * e);
     }
   }
 
@@ -338,6 +407,8 @@ export class FieldRenderer {
    * - 泡（style 'bubble'）: 通った場所に小さな泡を置いていき、泡は左右に揺れながらゆっくり浮かび、少しふくらんで消える
    */
   private drawTrails(sim: StageSim): void {
+    // 吸い込まれている間は、止まった位置の軌跡を出さない
+    this.trailBox.visible = !this.clearFx;
     const tr = this.skin.trail;
     const n = tr ? sim.balls.length : 0;
     this.frameNo++;
@@ -468,18 +539,138 @@ export class FieldRenderer {
     this.popup(this.skin.labels.rushSub, FIELD_W / 2, FIELD_H * 0.36 + 36, 13, 1.6, true, 0xfff2b3);
   }
 
-  onClear(bonus: string): void {
+  /**
+   * ステージをクリアしたとき。seconds は次のステージまでの、この描画の時間（DOPA RUSH や Overclock で短くなる）。
+   * 錠が外れて保管庫が開き、ボールが吸い込まれ、伏せ字の個人情報が所持データへ流れ出す。
+   * 短いときは同じ流れを速くし、とても短いときは文字の代わりに光の粒だけを流す
+   */
+  onClear(bonus: string, seconds = 1.5): void {
     const f = this.skin.fx;
     this.flash = f.flash;
     this.shake = 14 * f.shake;
-    this.popup(this.skin.labels.clear, FIELD_W / 2, FIELD_H * 0.4, 30, 1.8, true);
-    this.popup(`BONUS +${bonus}`, FIELD_W / 2, FIELD_H * 0.4 + 40, 15, 1.8, true, 0x9fffd8);
-    for (let i = 0; i < Math.round(80 * f.burst); i++) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = 120 + Math.random() * 380;
-      this.spawn(FIELD_W / 2, this.camY + FIELD_H * 0.4, Math.cos(a) * sp, Math.sin(a) * sp, 5, 120,
-        Math.random() < 0.5 ? f.light : this.accent, 1.5);
+    this.popup(this.skin.labels.clear, FIELD_W / 2, FIELD_H * 0.3, 30, Math.max(0.6, seconds), true);
+    this.popup(`BONUS +${bonus}`, FIELD_W / 2, FIELD_H * 0.3 + 40, 15, Math.max(0.6, seconds), true, 0x9fffd8);
+    this.clearFx = { t: 0, dur: Math.max(0.05, seconds), opened: false };
+  }
+
+  /** 保管庫を描く（色が変わったときだけ描き直し、ふたと錠は開き具合に合わせて動かす） */
+  private drawVault(accent: number): void {
+    const y = this.vaultY;
+    const visible = y > this.camY - 80 && y < this.camY + FIELD_H + 60;
+    this.vaultBox.visible = visible;
+    if (!visible) return;
+    const kind = this.skin.vault ?? 'db';
+    const c: VaultColors = { line: accent, base: this.skin.layerBase, light: this.skin.fx.light };
+    const key = `${kind}:${c.line}:${c.base}:${c.light}`;
+    if (key !== this.vaultKey) {
+      this.vaultKey = key;
+      drawVaultBody(this.vaultBody, kind, c);
+      drawVaultLid(this.vaultLid, kind, c);
+      drawVaultLock(this.vaultLock, c);
     }
+    const fx = this.clearFx;
+    // 開き具合（最初の 15% で開ききる）
+    const open = fx ? Math.min(1, fx.t / (fx.dur * 0.15)) : 0;
+    this.vaultBody.position.set(FIELD_W / 2, y);
+    this.vaultLid.position.set(FIELD_W / 2 - open * 10, y - open * 16);
+    this.vaultLid.rotation = -0.5 * open;
+    this.vaultLid.alpha = 1 - open * 0.25;
+    this.vaultLock.position.set(FIELD_W / 2, y + VAULT_H * 0.45 - open * 20);
+    this.vaultLock.scale.set(1 + open * 0.6);
+    this.vaultLock.alpha = 1 - open;
+    this.vaultLabel.position.set(FIELD_W / 2, y + VAULT_H + 10);
+    this.vaultLabel.style.fill = accent;
+    this.vaultLabel.alpha = 0.7;
+    // 口の光（閉じている間はかすかに脈打ち、開くと強く光る）
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 2.5);
+    const glow = fx ? 0.35 + 0.65 * open * (1 - Math.min(1, Math.max(0, fx.t / fx.dur - 0.7) / 0.3)) : 0.12 + 0.08 * pulse;
+    this.vaultGlow.clear();
+    this.vaultGlow.ellipse(FIELD_W / 2, y, VAULT_W * 0.42, 9).fill({ color: this.skin.fx.light, alpha: glow * 0.6 });
+    this.vaultGlow.ellipse(FIELD_W / 2, y, VAULT_W * 0.7, 18).fill({ color: accent, alpha: glow * 0.2 });
+  }
+
+  /** クリアの演出を進める（錠が外れた瞬間の火花、流れ出す個人情報） */
+  private updateClear(dt: number): void {
+    const fx = this.clearFx;
+    const f = this.skin.fx;
+    const mx = FIELD_W / 2;
+    const my = this.vaultY;
+    if (fx && !fx.opened) {
+      fx.opened = true;
+      this.ring(mx, my + VAULT_H * 0.45, 1.2 * Math.max(0.5, f.ring));
+      for (let i = 0; i < Math.round(40 * f.burst); i++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+        const sp = 140 + Math.random() * 260;
+        this.spawn(mx, my, Math.cos(a) * sp, Math.sin(a) * sp, 4.5, 260, Math.random() < 0.5 ? f.light : this.accent, 1);
+      }
+      this.spawnLeaks(fx.dur);
+    }
+    // 所持データの数字（右上）へ向かう
+    const tx = FIELD_W - 28;
+    const ty = this.camY - 14;
+    for (const l of this.leaks) {
+      if (l.done) continue;
+      l.age += dt;
+      const k = (l.age - l.wait) / l.dur;
+      if (k < 0) { l.t.visible = false; continue; }
+      if (k >= 1) {
+        l.done = true;
+        l.t.visible = false;
+        this.leakArrived();
+        continue;
+      }
+      // 口から上へ噴き出し、右上へ曲がっていく
+      const e = k * k;
+      const up = Math.sin(Math.min(1, k * 1.6) * Math.PI / 2);
+      l.t.visible = true;
+      l.t.position.set(l.x0 + (tx - l.x0) * e, l.y0 + (ty - l.y0) * (0.55 * up + 0.45 * e));
+      l.t.alpha = Math.min(1, k * 6) * (1 - Math.max(0, k - 0.8) / 0.2);
+      l.t.scale.set(1 - 0.4 * e);
+    }
+    // 演出が終わっても、次のステージを始める（reset）までは clearFx を残す。
+    // 消すと、吸い込んだボールが止まった位置にもう一度映ってしまう（演出の時間は待ち時間より少し短い）
+  }
+
+  /** 流れ出す個人情報を用意する。時間が短いときは数を減らし、とても短いときは光の粒だけにする */
+  private spawnLeaks(dur: number): void {
+    const n = dur >= 1.2 ? 5 : dur >= 0.6 ? 3 : dur >= 0.35 ? 1 : 0;
+    const mx = FIELD_W / 2;
+    const my = this.vaultY;
+    if (n === 0) {
+      // とても短い: 右上へ光の粒を飛ばすだけ（すぐ数字を光らせる）
+      for (let i = 0; i < 14; i++) {
+        const sp = 500 + Math.random() * 300;
+        const a = Math.atan2(this.camY - my, FIELD_W - 28 - mx) + (Math.random() - 0.5) * 0.4;
+        this.spawn(mx, my, Math.cos(a) * sp, Math.sin(a) * sp, 3.5, 0, this.skin.fx.light, 0.5);
+      }
+      this.leakArrived();
+      return;
+    }
+    for (let i = 0; i < n; i++) {
+      let l = this.leaks.find((q) => q.done);
+      if (!l) {
+        const t = new Text({ text: '', style: { fontFamily: FONT, fontSize: 10, fontWeight: '700', fill: 0x9fffd8 } });
+        t.anchor.set(0.5);
+        this.fxBox.addChild(t);
+        l = { t, x0: 0, y0: 0, wait: 0, dur: 0, age: 0, done: true };
+        this.leaks.push(l);
+      }
+      const src = LEAKS[Math.floor(Math.random() * LEAKS.length)];
+      l.t.text = src.replace(/#/g, () => String(Math.floor(Math.random() * 10)));
+      l.t.style.fill = i % 2 === 0 ? 0x9fffd8 : this.skin.fx.light;
+      l.t.visible = false;
+      l.x0 = mx + (Math.random() - 0.5) * 30;
+      l.y0 = my - 4;
+      // 吸い込みが半分ほど進んだころから、順に飛び出す（演出の時間の中で届くように）
+      l.wait = dur * (0.35 + (0.3 * i) / n);
+      l.dur = dur * 0.32;
+      l.age = 0;
+      l.done = false;
+    }
+  }
+
+  private leakArrived(): void {
+    this.onLeak?.();
   }
 
   onFail(reason: string): void {

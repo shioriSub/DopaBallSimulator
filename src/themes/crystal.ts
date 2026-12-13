@@ -218,6 +218,7 @@ export const crystal: ThemePack<'crystal'> = {
       hitLightRatio: 0.5, particleAspect: 1, particleAlign: false,
     },
     trail: { style: 'sparkle', length: 24, dots: 6, width: 16, core: ICE, glow: LILAC, alpha: 1 },
+    vault: 'gem',
     labels: { breach: 'SHATTER!', clear: 'CRYSTAL CLEAR', rush: 'DOPA RUSH!', rushSub: 'BACKDOOR OPEN' },
   },
   sound: {

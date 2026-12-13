@@ -87,7 +87,14 @@ export interface VisualSkin {
   };
   /** 演出の文字（英語のまま出す） */
   labels: { breach: string; clear: string; rush: string; rushSub: string };
+  /**
+   * 最後のファイアウォールの下にある、データの保管庫の見た目（クリアするとボールが吸い込まれる）。
+   * db: データベース（標準）、chest: 宝箱、safe: 金庫、gem: 結晶
+   */
+  vault?: VaultKind;
 }
+
+export type VaultKind = 'db' | 'chest' | 'safe' | 'gem';
 
 /** 合成音。sfx-synth.ts の関数と同じ形（まとめる処理や頻度の計算は audio.ts で共通に行う） */
 export interface SoundSkin {

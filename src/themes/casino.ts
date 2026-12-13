@@ -237,6 +237,7 @@ export const casino: ThemePack<'casino'> = {
       hitLightRatio: 0.35, particleAspect: 1, particleAlign: false,
     },
     trail: { style: 'sparkle', length: 20, dots: 5, width: 12, core: 0xfff1b0, glow: GOLD, alpha: 0.9 },
+    vault: 'safe',
     labels: { breach: 'BONUS!', clear: 'JACKPOT!', rush: 'DOPA RUSH!', rushSub: 'BACKDOOR OPEN' },
   },
   sound: {

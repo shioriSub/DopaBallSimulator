@@ -236,6 +236,7 @@ export const water: ThemePack<'water'> = {
       hitLightRatio: 0.4, particleAspect: 1.5, particleAlign: true,
     },
     trail: { style: 'bubble', length: 30, dots: 5, width: 9, core: 0xd8f6ff, glow: 0x9fdcff, alpha: 0.8 },
+    vault: 'chest',
     labels: { breach: 'SPLASH!', clear: 'STAGE CLEAR', rush: 'DOPA RUSH!', rushSub: 'BACKDOOR OPEN' },
   },
   // 効果音は封印中: スタンダードの音（WAV もスタンダードのまま）。水の音に戻すときは WATER_SOUND に替える

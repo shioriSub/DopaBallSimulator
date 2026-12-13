@@ -92,6 +92,24 @@ fieldEl.appendChild(app.canvas);
 
 const renderer = new FieldRenderer(() => save.settings, getTheme(save.settings.theme));
 app.stage.addChild(renderer.root);
+// クリアの演出で、流れ出した個人情報が届いたら所持データの数字を光らせる
+renderer.onLeak = () => {
+  for (const id of ['menuData', 'hudData']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.classList.remove('data-pulse');
+    void el.offsetWidth; // アニメーションを最初からやり直す
+    el.classList.add('data-pulse');
+  }
+};
+
+/**
+ * クリアの演出に使える描画の時間（次のステージまで）。最後の1枚のスローの間は描画も半分の速さなので、その分を引き、
+ * 少しだけ余裕を残す（DOPA RUSH や Overclock で待ち時間が短いときは、演出もそれに合わせて速くなる）
+ */
+function clearFxSeconds(): number {
+  return (endTimer - Math.min(endTimer, slowmo) * 0.5) * 0.92;
+}
 
 /** ボールのエリアを 9:16 のまま、入る大きさに合わせる（計算には影響しない） */
 function fitField(): void {
@@ -428,10 +446,10 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
   }
   if (ev.cleared && save.missions.active) {
     onMissionClear(save.missions.active.id, save.missions.active.diff);
-    renderer.onClear(formatBytes(ev.bonus));
+    endTimer = CLEAR_DELAY * sim.stats.clearFxMult;
+    renderer.onClear(formatBytes(ev.bonus), clearFxSeconds());
     sfx.clear();
     sfx.alarm(0);
-    endTimer = CLEAR_DELAY * sim.stats.clearFxMult;
     writeSave(save);
   } else if (ev.cleared) {
     save.stats.clears++;
@@ -458,10 +476,10 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
       const item = rollDrop(save.addons, sim.depth, sim.stats.dropRate, Math.random, sim.stats.dropUpgrade);
       if (item) onDrop(item);
     }
-    renderer.onClear(formatBytes(ev.bonus));
+    endTimer = CLEAR_DELAY * sim.stats.clearFxMult;
+    renderer.onClear(formatBytes(ev.bonus), clearFxSeconds());
     sfx.clear();
     sfx.alarm(0);
-    endTimer = CLEAR_DELAY * sim.stats.clearFxMult;
     writeSave(save);
   }
   if (ev.failed) {
@@ -829,6 +847,7 @@ if (import.meta.env.DEV) {
   (window as unknown as Record<string, unknown>).__dopa = {
     save,
     sim: () => sim,
+    renderer,
     /** 計算だけを seconds 秒ぶん早送りする */
     fastForward(seconds: number) {
       for (let i = 0; i < seconds * SIM_HZ && sim.state === 'running'; i++) handleStep(sim.step(1 / SIM_HZ));

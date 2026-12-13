@@ -10,9 +10,13 @@ import { mergeSingularity, newSingularityState, type SingularityState } from './
 import { emptyLevels, type Levels } from './upgrades';
 import { decodeSave, encodeSave, isEncoded, type DecodeError } from './savecode';
 import type { ThemeId } from './themes';
+import { IS_BETA } from './features';
 
-/** 数値の調整で古いセーブと釣り合わなくなったため v2 に切り替えた（v1 は読み込まない） */
-const KEY = 'dopaball.save.v2';
+/**
+ * 数値の調整で古いセーブと釣り合わなくなったため v2 に切り替えた（v1 は読み込まない）。
+ * ベータ版は同じドメインに置いても公開版のセーブを書き換えないよう、別の場所に保存する。
+ */
+const KEY = IS_BETA ? 'dopaball.save.v2.beta' : 'dopaball.save.v2';
 
 export interface Settings {
   autoAdvance: boolean;

@@ -10,10 +10,10 @@ export default {
   'ボール': ['Balls', '볼', '球'],
   'メニュー': ['Menu', '메뉴', '菜单'],
   '閉じる': ['Close', '닫기', '关闭'],
-  '自己増殖ウイルス「DOPA」を送り込み、<br>サーバーの深層へ侵入せよ。': [
-    'Unleash DOPA, a self-replicating virus,<br>and break into the depths of the server.',
-    '자기 증식 바이러스 「DOPA」를 보내<br>서버의 심층으로 침입하라.',
-    '投放自我增殖病毒「DOPA」，<br>入侵服务器的深层。',
+  '自己増殖ウイルス「DOPA」を送り込み、<br>ファイアウォールを突き破って、<br>サーバーの奥の個人情報を流出させよ。': [
+    'Unleash DOPA, a self-replicating virus,<br>smash through the firewalls,<br>and leak the personal data deep in the server.',
+    '자기 증식 바이러스 「DOPA」를 보내<br>방화벽을 뚫고<br>서버 깊숙한 곳의 개인정보를 유출시켜라.',
+    '投放自我增殖病毒「DOPA」，<br>突破防火墙，<br>让服务器深处的个人信息外泄。',
   ],
   '侵入を開始する': ['Begin intrusion', '침입을 시작한다', '开始入侵'],
   '音が出ます': ['This game has sound', '소리가 납니다', '本游戏有声音'],
