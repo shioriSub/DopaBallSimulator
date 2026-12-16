@@ -11,6 +11,7 @@ import { emptyLevels, type Levels } from './upgrades';
 import { decodeSave, encodeSave, isEncoded, type DecodeError } from './savecode';
 import type { ThemeId } from './themes';
 import { IS_BETA } from './features';
+import { mergeCosmic, newCosmicState, type CosmicState } from './cosmic';
 
 /**
  * 数値の調整で古いセーブと釣り合わなくなったため v2 に切り替えた（v1 は読み込まない）。
@@ -107,6 +108,8 @@ export interface SaveData {
   glossary: string[];
   /** バックドアと DOPA RUSH（rush.ts）。プレステージ・シンギュラリティでもリセットしない */
   rush: { wait: number; count: number };
+  /** 大型DLC「COSMIC BREACH」（cosmic.ts）。DLC が無効でも項目は残す */
+  cosmic: CosmicState;
 }
 
 export interface AddonState {
@@ -154,6 +157,7 @@ export function newSave(): SaveData {
     tabGlow: [],
     glossary: [],
     rush: { wait: 900, count: 0 },
+    cosmic: newCosmicState(),
   };
 }
 
@@ -209,6 +213,7 @@ function parseSave(raw: string): SaveData {
       tabGlow: Array.isArray(parsed.tabGlow) ? parsed.tabGlow : [],
       glossary: Array.isArray(parsed.glossary) ? parsed.glossary : [],
       rush: { ...base.rush, ...(parsed.rush ?? {}) },
+      cosmic: mergeCosmic(base.cosmic, parsed.cosmic),
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
       addons: migrateAddons({ ...base.addons, ...(parsed.addons ?? {}) }, parsed.addons?.valuesVersion ?? 1),
       missions: {

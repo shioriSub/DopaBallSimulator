@@ -16,6 +16,7 @@ import { shrinkBalls } from './upgrades';
 import { clearBonus, isBoss, layerCount, layerData, layerHp, QUARANTINE_LAYERS, quarantineLayerCount, STARVATION_GRACE_SEC, STARVATION_VANISH_PER_SEC, traceSeconds } from './stage';
 import type { Gimmick, MissionStage } from './missions';
 import { applyPowerExp, type Stats } from './upgrades';
+import { COSMIC_ENABLED } from './features';
 
 /** 通常のステージにかかる変更（プレステージミッションの弱体化） */
 export interface StageExtra {
@@ -347,15 +348,15 @@ export class StageSim {
     // 衝突ごとのデータ（Typosquatting の決まった量は、獲得データ量の倍率をかけない）とクリティカルごとのデータ
     if (ev.hits > 0 && (st.hitDataPct > 0 || st.hitDataFlat > 0)) {
       const per = (st.hitDataPct > 0 ? layerData(this.hpDepth).mul(st.hitDataPct * this.dataMult) : ZERO).add(st.hitDataFlat);
-      ev.data = ev.data.add(per.mul(ev.hits));
+      ev.data = ev.data.add(this.gravityData(per).mul(ev.hits));
     }
-    if (ev.crits > 0 && st.critDataPct > 0) ev.data = ev.data.add(layerData(this.hpDepth).mul(st.critDataPct * this.dataMult * ev.crits));
+    if (ev.crits > 0 && st.critDataPct > 0) ev.data = ev.data.add(this.gravityData(layerData(this.hpDepth).mul(st.critDataPct * this.dataMult)).mul(ev.crits));
 
     if (layer && layer.hp.lte(0)) {
       // 余ったダメージ（TIME BOMB の報酬で次の層に持ち越す）
       const excess = layer.hp.neg();
       layer.hp = ZERO;
-      const data = layerData(this.hpDepth).mul(this.layerDataMult * this.dataMult);
+      const data = this.gravityData(layerData(this.hpDepth).mul(this.layerDataMult * this.dataMult));
       ev.data = ev.data.add(data);
       if (st.breakHeal > 0) this.trace = Math.max(0, this.trace - st.breakHeal);
       ev.broken.push({ index: this.cur, y: layer.y, data });
@@ -374,7 +375,7 @@ export class StageSim {
           // Exfiltration: もうクリアした深度なら、さらに倍率をかける
           * (!this.mission && this.depth < st.maxDepth ? 1 + st.shallowClearPct : 1);
         const base = this.mission ? layerData(this.hpDepth).mul(this.layers.length * this.layerDataMult) : clearBonus(this.depth);
-        ev.bonus = base.mul(this.dataMult * bonusMult);
+        ev.bonus = this.gravityData(base.mul(this.dataMult * bonusMult));
         ev.data = ev.data.add(ev.bonus);
       }
     }
@@ -415,6 +416,12 @@ export class StageSim {
       this.stageData = this.stageData.add(extra);
     }
     return ev;
+  }
+
+  /** 重力（DLC）: 手に入るデータに指数をかける（1回分ずつ。重力がなければそのまま） */
+  private gravityData(d: Decimal): Decimal {
+    if (COSMIC_ENABLED) return applyPowerExp(d, this.stats.dataExp);
+    return d;
   }
 
   /** ギミック（ボールが消える、層が回復する） */

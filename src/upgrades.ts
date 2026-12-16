@@ -10,6 +10,8 @@ import { formatNum } from './format';
 import { tr } from './i18n';
 import { emptyMods, type Mods } from './mods';
 import { pfx } from './pfx';
+import { cosmic } from './cosmic';
+import { COSMIC_ENABLED } from './features';
 
 export type UpgradeId = 'power' | 'split' | 'startBalls' | 'speed' | 'dataGain' | 'trace' | 'hitGain';
 
@@ -215,6 +217,8 @@ export interface Stats {
   powerExp: number;
   /** 最終的なダメージ（クリティカルや層への倍率をかけたあと）にかける指数（ENTROPY） */
   damageExp: number;
+  /** 手に入るデータにかける指数（DLC の重力。1 なら変わらない） */
+  dataExp: number;
   /** 条件付きの威力 +%（ボス戦、ゲージ30%未満、ゲージ75%超） */
   bossPowerPct: number;
   /** ボス戦と通常ミッションでの威力 +%（Rootkit） */
@@ -352,6 +356,8 @@ export function buildStats(
   levels: Levels, mods: Mods = emptyMods(), maxDepth = 1, missionLevels = 0, heldData: DecimalSource = 0, px: StatMults = NO_MULTS,
 ): Stats {
   const v = (id: UpgradeId) => UPGRADE_BY_ID[id].value(levels[id]);
+  let gravity = 1;
+  if (COSMIC_ENABLED) gravity = cosmic.gravity;
   // 圧縮機能: 1段階ごとに初期ボール数と増殖数が10分の1（端数は切り上げ、最低1個）
   const shrink = (n: number) => shrinkBalls(n, px.compress);
   const splitRaw = Math.round((v('split') + Math.round(mods.splitAdd)) * px.balls * px.split);
@@ -367,8 +373,10 @@ export function buildStats(
     powerMult: 1 + mods.powerPct + mods.perDepthPowerPct * maxDepth + mods.missionLevelPowerPct * missionLevels,
     finalPowerMult: px.power,
     compress: px.compress,
-    powerExp: (1 + mods.powerExpAdd) * (checksumOk(levels) ? 1 : pfx.checksumExp),
+    // 重力（DLC）: ほかの指数の効果をかけたあとの指数を、最後に重力で割る（LOCKDOWN の1.05乗と同じ場所）
+    powerExp: (1 + mods.powerExpAdd) * (checksumOk(levels) ? 1 : pfx.checksumExp) / gravity,
     damageExp: pfx.damageExp,
+    dataExp: 1 / gravity,
     bossPowerPct: mods.bossPowerPct,
     bossMissionPowerPct: mods.bossMissionPowerPct,
     lowTracePowerPct: mods.lowTracePowerPct,

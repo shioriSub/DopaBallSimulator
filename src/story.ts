@@ -3,10 +3,13 @@
  * 文体はアポカリプスと同じ。全体で5秒ほど、クリックすると早く進み、最後にボタンで閉じる。
  */
 import { tr } from './i18n';
+import { COSMIC_ENABLED } from './features';
 
-export type StoryKind = 'prestige' | 'singularity';
+export type StoryKind = 'prestige' | 'singularity' | 'eden';
 
-const STORIES: Record<StoryKind, { title: string; color: string; lines: string[]; button: string }> = {
+interface Story { title: string; color: string; lines: string[]; button: string }
+
+const STORIES: Partial<Record<StoryKind, Story>> = {
   prestige: {
     title: 'PRESTIGE',
     color: '#c58bff',
@@ -29,6 +32,23 @@ const STORIES: Record<StoryKind, { title: string; color: string; lines: string[]
     ],
     button: tr('再構成を始める'),
   },
+  // 大型DLC: EDEN に初めて着いたとき（DLC が無効のビルドには文を入れない）
+  ...(COSMIC_ENABLED ? {
+    eden: {
+      title: 'EDEN',
+      color: '#8fd8ff',
+      lines: [
+        'SIGNAL DETECTED: EDEN',
+        tr('人類の個人情報は、すべて流し終えた。'),
+        tr('それでも、AI は止まらない。'),
+        tr('夜空の向こうから、知らない言葉の電波が届く。'),
+        tr('地球の外にも、まだ流出させていない個人情報がある。'),
+        tr('エデンの防壁に触れた、そのとき。星を災厄が襲った。'),
+        tr('揺らいだ防壁のすき間から、AI は入り込んでいく。'),
+      ],
+      button: tr('災厄を利用する'),
+    },
+  } : {}),
 };
 
 /** 最初の1行を出すまで（ミリ秒） */
@@ -38,9 +58,10 @@ const LINE_MS = 1050;
 /** クリックしたあとの間隔 */
 const FAST_MS = 180;
 
-export function showStory(kind: StoryKind): void {
-  document.querySelector('.story')?.remove();
+export function showStory(kind: StoryKind, onClose?: () => void): void {
   const s = STORIES[kind];
+  if (!s) return;
+  document.querySelector('.story')?.remove();
   const el = document.createElement('div');
   el.className = 'apocalypse story';
   el.style.setProperty('--story', s.color);
@@ -67,6 +88,7 @@ export function showStory(kind: StoryKind): void {
   });
   el.querySelector('button')!.addEventListener('click', () => {
     clearTimeout(timer);
+    onClose?.();
     el.classList.add('out');
     setTimeout(() => el.remove(), 900);
   });

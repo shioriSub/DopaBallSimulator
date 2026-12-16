@@ -23,7 +23,7 @@ import {
   ROW_SINGULARITY, ROW_SMISSION, runCiCd, savePreset, startSMission, tickUpdates,
 } from './singularity';
 import { showApocalypse } from './apocalypse';
-import { showStory, type StoryKind } from './story';
+import { showStory } from './story';
 import { ACHIEVEMENT_KINDS, setToastFilter, showToast } from './toast';
 import {
   BALL_CAP, CLEAR_DELAY, FAIL_DELAY, FIELD_H, FIELD_W, SIM_HZ,
@@ -39,6 +39,10 @@ import { costAt, isLocked, isMaxed, quote, UPGRADE_BY_ID, UPGRADES } from './upg
 import { Ui } from './ui';
 import { cssColor } from './zone';
 import { applyStaticText, saveLang, tr } from './i18n';
+import { COSMIC_ENABLED } from './features';
+import { syncGravity, type PlanetId } from './cosmic';
+import { canTravel, checkDestroyed, travelTo } from './travel';
+import { planetName } from './ui-apocalypse';
 
 // index.html の決まった文字・タイトル・フォントを、選んだ言語にする
 applyStaticText();
@@ -53,6 +57,8 @@ if (!rowDone(save, 4)) save.addons.autoMerge.on = false;
 // オートマトンを作ったのに、まだクリアしたことになっていないミッション（前の版のセーブ）を反映する
 const automatonOnLoad = applyAutomaton(save);
 syncPrestige(save);
+// 大型DLC: 今いる惑星の重力を、能力値の計算に反映する
+if (COSMIC_ENABLED) syncGravity(save.cosmic);
 // BACKGROUND TASK: ゲームを閉じている間もアップデートが進む（終わったものは通知の準備ができてから知らせる）
 const offlineDone = hasAch(save, ACH.backgroundTask) && save.sing.lastSeen > 0
   ? tickUpdates(save, Math.max(0, (Date.now() - save.sing.lastSeen) / 1000))
@@ -60,7 +66,8 @@ const offlineDone = hasAch(save, ACH.backgroundTask) && save.sing.lastSeen > 0
 const sfx = new Sfx(getTheme(save.settings.theme));
 sfx.setVolume(save.settings.volume);
 // オプション「実績以外の通知」がオフなら、実績の通知だけ出す
-setToastFilter((kind) => save.settings.otherToasts || ACHIEVEMENT_KINDS.has(kind));
+// 大型DLC: 文明を滅ぼした通知は、実績と同じく必ず出す
+setToastFilter((kind) => save.settings.otherToasts || ACHIEVEMENT_KINDS.has(kind) || (COSMIC_ENABLED && kind === 'CIVILIZATION DESTROYED'));
 notifyUpdates(offlineDone);
 if (automatonOnLoad.replayedLevels > 0) {
   const got = automatonOnLoad.zeroDays.map((i) => tr('{0}（ZERO-DAY）', itemName(i))).join(tr('、'));
@@ -295,6 +302,9 @@ const ui = new Ui(save, {
   singularity() {
     runSingularity();
   },
+  travel(to) {
+    if (COSMIC_ENABLED) travel(to);
+  },
   pressToken(i) {
     if (!pressToken(save, i)) return;
     sfx.buy();
@@ -456,12 +466,20 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     if (rushActive()) rushStages++;
     // TRICENTENNIAL: シンギュラリティミッションをしていないとき、深度が10進む（ボスの深度は飛ばさない）
     nextDepth = save.depth + 1;
-    if (hasAch(save, ACH.warpDrive) && !save.sing.mission) {
+    // 大型DLC: EDEN では TRICENTENNIAL が効かない
+    if (hasAch(save, ACH.warpDrive) && !save.sing.mission && !(COSMIC_ENABLED && save.cosmic.planet === 'eden')) {
       const boss = Math.ceil((save.depth + 1) / 20) * 20;
       nextDepth = Math.min(save.depth + 10, boss);
     }
     if (nextDepth > save.maxDepth) save.maxDepth = nextDepth;
     save.prestige.bestDepth = Math.max(save.prestige.bestDepth, save.maxDepth);
+    if (COSMIC_ENABLED && checkDestroyed(save)) {
+      showToast({
+        kind: 'CIVILIZATION DESTROYED', title: tr('{0}の文明を滅ぼしました', planetName(save.cosmic.planet)),
+        body: tr('このまま深く潜り続けることも、星間航行から次の惑星へ出発することもできます'), sticky: true, color: '#ff8f8f',
+      });
+      ui.refreshAll();
+    }
     // シンギュラリティミッションの記録（10深度ごとにコンピュート）
     if (recordSMission(save)) ui.refreshAll();
     // 深度100をクリアしたら、挑戦中のプレステージミッションが終わる
@@ -547,12 +565,47 @@ function runSingularity(): void {
   firstStory('singularity');
 }
 
-/** 暗転ストーリー: プレステージ・シンギュラリティの最初の1回だけ流す */
-function firstStory(kind: StoryKind): void {
+/** 暗転ストーリー: プレステージ・シンギュラリティの最初の1回だけ流す（大型DLC: 地球でのときだけ） */
+function firstStory(kind: 'prestige' | 'singularity'): void {
   if (save.story[kind]) return;
+  if (COSMIC_ENABLED && save.cosmic.planet !== 'earth') return;
   save.story[kind] = true;
   writeSave(save);
   showStory(kind);
+}
+
+/**
+ * 大型DLC: 惑星を移動する。
+ * STARSHIP を強化せずに EDEN へ出発しようとしたら、一度だけ警告を出して止める。出発の前に、リセットされるものと残るものを確認する
+ */
+function travel(to: PlanetId): void {
+  if (!canTravel(save, to)) return;
+  const c = save.cosmic;
+  if (to === 'eden' && c.starship.length === 0 && !c.warnedStarship) {
+    c.warnedStarship = true;
+    writeSave(save);
+    alert(tr('スターシップの強化を、まだ1つも取得していません。\nエデンへ出発する前に、スターシップを強化することを強く推奨します。'));
+    return;
+  }
+  const lines = [
+    tr('{0}へ出発しますか？', planetName(to)),
+    '',
+    tr('リセットされるもの: 深度、データ、強化、アドオン（インベントリとフラグメントも）、キー、プレステージスキル、ミッションのクリア状況、プロンプト、トークン、コンピュート、シンギュラリティミッションの記録、プレステージ回数、シンギュラリティ回数、カラミティ、カオス'),
+    tr('残るもの: 実績、図鑑、辞典、統計の累計、オプションとテーマパック、残骸、スターシップ、惑星ごとの最大到達深度'),
+  ];
+  if (!confirm(lines.join('\n'))) return;
+  travelTo(save, to);
+  applyRowRewards();
+  syncPrestige(save);
+  afterReset();
+  // EDEN に初めて着いたときだけ、暗転してストーリーを流す
+  if (to === 'eden' && !c.story.eden) {
+    c.story.eden = true;
+    writeSave(save);
+    showStory('eden');
+  } else {
+    showToast({ kind: 'ARRIVAL', title: tr('{0}に到着しました', planetName(to)), body: '', color: '#8fd8ff' });
+  }
 }
 
 /** プレステージする（auto: プレステージの自動化によるもの） */
@@ -716,6 +769,7 @@ function updateAchievements(): void {
       if (r.row === ROW_APOCALYPSE && !save.sing.apocalypse) {
         save.sing.apocalypse = true;
         showApocalypse();
+        if (COSMIC_ENABLED) save.tabGlow.push('apocalypse');
       }
     }
   }

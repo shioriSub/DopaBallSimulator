@@ -616,3 +616,26 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
   0% { color: #9fffd8; text-shadow: 0 0 12px rgba(159, 255, 216, .9); transform: scale(1.12); }
   100% { text-shadow: none; transform: scale(1); }
 }
+
+/* ---------- 大型DLC: 星間航行 ---------- */
+/* 星図は上に固定し、下の惑星の情報だけがスクロールする */
+.star-map { position: sticky; top: -14px; z-index: 2; margin: 0 -14px; padding: 6px 14px; background: var(--bg2); border-bottom: 1px solid var(--line-soft); }
+.star-map svg { display: block; width: 100%; height: auto; max-height: 240px; }
+.sm-links line { stroke: var(--line); stroke-width: 1.5; }
+.sm-group { fill: rgba(47, 139, 255, .05); stroke: var(--line); stroke-width: 1; stroke-dasharray: 4 4; }
+.sm-planet { cursor: pointer; }
+.sm-hit { fill: transparent; }
+.sm-body { fill: var(--pc); filter: drop-shadow(0 0 4px var(--pc)); }
+.sm-planet text { fill: var(--muted); font-size: 9px; text-anchor: middle; font-family: var(--jp); }
+.sm-planet.sel text { fill: var(--text); font-weight: 700; }
+.sm-planet.sel .sm-body { stroke: #fff; stroke-width: 2; }
+.sm-planet.locked .sm-body { fill: #1c2c44; filter: none; }
+.sm-planet.locked g { fill: none; stroke: var(--muted); stroke-width: 2.4; }
+.sm-planet.destroyed .sm-body { opacity: .55; }
+.sm-here { fill: none; stroke: var(--good); stroke-width: 1.5; stroke-dasharray: 3 3; animation: sm-spin 6s linear infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes sm-spin { to { transform: rotate(360deg); } }
+.planet-info { display: flex; flex-direction: column; gap: 6px; }
+.planet-head { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.planet-here { font-size: 11px; color: var(--good); border: 1px solid var(--good); padding: 1px 6px; }
+.travel-btn { margin-top: 8px; align-self: stretch; }
+.travel-btn:disabled { opacity: .45; cursor: default; }

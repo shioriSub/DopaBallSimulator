@@ -37,3 +37,13 @@ export const DDOS_OVERFLOW_CAP = 2;
 /** ステージ結果を見せてから次へ進むまでの秒数 */
 export const CLEAR_DELAY = 1.8;
 export const FAIL_DELAY = 2.0;
+
+// ---------- 大型DLC「COSMIC BREACH」 ----------
+
+/** CHAOS の最大所持量（EDEN を滅ぼすと +CHAOS_EDEN_BONUS） */
+export const CHAOS_MAX = 60;
+export const CHAOS_EDEN_BONUS = 20;
+/** 惑星の文明を滅ぼす深度 */
+export const CIVILIZATION_DEPTH = 1000;
+/** この深度ごとに REMNANT が1つ手に入る */
+export const REMNANT_DEPTH_STEP = 100;

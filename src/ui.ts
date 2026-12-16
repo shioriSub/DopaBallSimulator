@@ -20,6 +20,9 @@ import { AddonPanel } from './ui-addons';
 import { renderCodex } from './ui-codex';
 import { PrestigePanel, type PrestigeHandlers } from './ui-prestige';
 import { SingularityPanel, type SingularityHandlers } from './ui-singularity';
+import { ApocalypsePanel, formatGravity, planetName, type ApocalypseHandlers } from './ui-apocalypse';
+import { COSMIC_ENABLED } from './features';
+import { cosmic } from './cosmic';
 import { ACH, hasAch, SMISSION_BY_ID, singUnlocked, updateSlotCount } from './singularity';
 import { MissionPanel, type MissionHandlers } from './ui-missions';
 import { clearedLevels, MISSION_BY_ID } from './missions';
@@ -28,7 +31,7 @@ import {
   applyPowerExp, heldDataHitGain,
 } from './upgrades';
 
-export interface UiHandlers extends MissionHandlers, PrestigeHandlers, SingularityHandlers {
+export interface UiHandlers extends MissionHandlers, PrestigeHandlers, SingularityHandlers, ApocalypseHandlers {
   buy(id: UpgradeId, mode: BuyMode): boolean;
   changeDepth(delta: number): void;
   settingsChanged(): void;
@@ -44,7 +47,7 @@ export interface UiHandlers extends MissionHandlers, PrestigeHandlers, Singulari
   changeTheme(id: ThemeId): void;
 }
 
-type TabId = 'upgrade' | 'addon' | 'codex' | 'mission' | 'prestige' | 'singularity' | 'achievement' | 'stats' | 'option';
+type TabId = 'upgrade' | 'addon' | 'codex' | 'mission' | 'prestige' | 'singularity' | 'apocalypse' | 'achievement' | 'stats' | 'option';
 
 /** 統計などの区切り */
 const SEP = tr(' ・ ');
@@ -64,6 +67,8 @@ const TABS: { id: TabId; name: string; lock?: (s: SaveData) => string | null }[]
   },
   { id: 'prestige', name: tr('プレステージ'), lock: (s) => (s.prestigeUnlocked ? null : rowLock(8)) },
   { id: 'singularity', name: tr('シンギュラリティ'), lock: (s) => (singUnlocked(s) ? null : rowLock(11)) },
+  // 大型DLC「COSMIC BREACH」: アポカリプスのあとに解放。DLC が無効のときはタブごと出さない
+  ...(COSMIC_ENABLED ? [{ id: 'apocalypse' as const, name: tr('アポカリプス'), lock: (s: SaveData) => (s.sing.apocalypse ? null : rowLock(16)) }] : []),
   { id: 'achievement', name: tr('実績') },
   { id: 'stats', name: tr('統計') },
   { id: 'option', name: tr('オプション') },
@@ -103,6 +108,7 @@ export class Ui {
   private missionPanel: MissionPanel;
   private prestigePanel: PrestigePanel;
   private singPanel: SingularityPanel;
+  private apoPanel: ApocalypsePanel | null = null;
   private slowTimer = 0;
   private readonly el = {
     depth: $('depth'), boss: $('bossBadge'), mission: $('missionBadge'), pm: $('pmBadge'), prev: $<HTMLButtonElement>('prevDepth'), next: $<HTMLButtonElement>('nextDepth'), prev10: $<HTMLButtonElement>('prevDepth10'), next10: $<HTMLButtonElement>('nextDepth10'), loop: $<HTMLButtonElement>('loopDepth'),
@@ -116,6 +122,7 @@ export class Ui {
     this.missionPanel = new MissionPanel(save, this.panel, h);
     this.prestigePanel = new PrestigePanel(save, this.panel, h);
     this.singPanel = new SingularityPanel(save, this.panel, h);
+    if (COSMIC_ENABLED) this.apoPanel = new ApocalypsePanel(save, this.panel, h);
     this.renderTabs();
     this.renderPanel();
     this.el.prev.addEventListener('click', () => h.changeDepth(-1));
@@ -270,6 +277,7 @@ export class Ui {
       case 'codex': return renderCodex(this.save, this.panel);
       case 'prestige': return this.prestigePanel.render();
       case 'singularity': return this.singPanel.render();
+      case 'apocalypse': return this.apoPanel?.render();
       case 'mission': return this.missionPanel.render();
       case 'achievement': return this.renderAchievements();
       case 'stats': return this.renderStats();
@@ -465,13 +473,13 @@ export class Ui {
       return list.join(SEP);
     };
     const rows: [string, string, string][] = [
-      [tr('ボール威力'), formatNum(applyPowerExp(applyPowerExp(new Decimal(st.power * st.powerMult).mul(st.finalPowerMult), st.powerExp), st.damageExp)), parts(`${upg} ${formatNum(up('power'))}`, 'powerPct', total.perDepthPowerPct * s.maxDepth) + (payloadPct ? `${SEP}${tr('クリアしたミッション {0} レベル分 +{1}', missionLevels, p(payloadPct))}` : '') + times(px.power) + (st.powerExp !== 1 ? `${SEP}${tr('最後に {0} 乗', Math.round(st.powerExp * 1000) / 1000)}` : '') + (st.damageExp !== 1 ? `${SEP}${tr('ENTROPY: クリティカルなどをかけたあとのダメージを {0} 乗', st.damageExp)}` : '')],
+      [tr('ボール威力'), formatNum(applyPowerExp(applyPowerExp(new Decimal(st.power * st.powerMult).mul(st.finalPowerMult), st.powerExp), st.damageExp)), parts(`${upg} ${formatNum(up('power'))}`, 'powerPct', total.perDepthPowerPct * s.maxDepth) + (payloadPct ? `${SEP}${tr('クリアしたミッション {0} レベル分 +{1}', missionLevels, p(payloadPct))}` : '') + times(px.power) + (st.powerExp !== 1 ? `${SEP}${tr('最後に {0} 乗', Math.round(st.powerExp * 1000) / 1000)}` : '') + (COSMIC_ENABLED && cosmic.gravity !== 1 ? `${SEP}${tr('重力 {0} で指数 ÷{1}', formatGravity(cosmic.gravity), cosmic.gravity)}` : '') + (st.damageExp !== 1 ? `${SEP}${tr('ENTROPY: クリティカルなどをかけたあとのダメージを {0} 乗', st.damageExp)}` : '')],
       [tr('衝突ごとの威力上昇'), `+${formatNum(st.hitGain)}`, parts(`${upg} +${formatNum(up('hitGain'))}${daemonGain.gt(0) ? `${SEP}${tr('所持データ')} +${formatNum(daemonGain)}` : ''}`, 'hitGainPct') + (total.hitGainFlat ? `${SEP}${penalty} ${formatNum(total.hitGainFlat)}` : '') + (total.hitGainCutPct ? `${SEP}${tr('代償 -{0}（最後にかける）', p(total.hitGainCutPct))}` : '') + times(px.hitGain)],
       [tr('開始時のボール'), pcs(st.startBalls), parts(`${upg} ${pcs(up('startBalls'))}`, 'startBallsPct') + times(px.startBalls * px.balls) + (px.startBallsAdd ? `${SEP}QUARANTINE +${pcs(px.startBallsAdd)}` : '') + (px.compress ? `${SEP}${tr('圧縮')} ×${Math.pow(0.1, px.compress).toPrecision(1)}` : '')],
       [tr('増殖数'), `+${pcs(st.split)}${st.replicatorPct ? ` ＋ ${tr('ボール数の {0}', p(st.replicatorPct))}` : ''}`, `${upg} +${pcs(up('split'))}${addon.splitAdd ? `${SEP}${fromAddon} +${pcs(Math.round(addon.splitAdd))}` : ''}${mission.splitAdd ? `${SEP}${fromMission} +${pcs(mission.splitAdd)}` : ''}${addon.replicatorPct ? `${SEP}${fromAddon} ${p(addon.replicatorPct)}` : ''}`],
       [tr('ボール速度'), `×${st.speed.toFixed(2)}`, parts(`${upg} ×${up('speed').toFixed(2)}`, 'speedPct')],
       [tr('逆探知されるまで'), tr('{0} 秒', (BASE_TRACE_SECONDS / st.traceMult).toFixed(1)), `${upg} ${UPGRADE_BY_ID.trace.format(up('trace'))}${addon.traceRedPct ? `${SEP}${fromAddon} -${p(addon.traceRedPct)}` : ''}${total.tracePenaltyPct ? `${SEP}${penalty} +${p(total.tracePenaltyPct)}` : ''}`],
-      [tr('獲得データ量'), `×${st.dataMult > 0 && st.dataMult < 0.01 ? st.dataMult.toPrecision(2) : st.dataMult.toFixed(2)}`, parts(`${upg} ×${up('dataGain').toFixed(2)}`, 'dataPct') + (total.noData ? `${SEP}${tr('代償でデータが手に入らない')}` : '') + (total.dataCut ? `${SEP}${tr('代償 -{0}', p(Math.min(0.99, total.dataCut)))}` : '') + times(px.data) + (pfx.dataMult !== 1 ? `${SEP}DATA LEAK ×${pfx.dataMult}` : '')],
+      [tr('獲得データ量'), `×${st.dataMult > 0 && st.dataMult < 0.01 ? st.dataMult.toPrecision(2) : st.dataMult.toFixed(2)}`, parts(`${upg} ×${up('dataGain').toFixed(2)}`, 'dataPct') + (total.noData ? `${SEP}${tr('代償でデータが手に入らない')}` : '') + (total.dataCut ? `${SEP}${tr('代償 -{0}', p(Math.min(0.99, total.dataCut)))}` : '') + times(px.data) + (pfx.dataMult !== 1 ? `${SEP}DATA LEAK ×${pfx.dataMult}` : '') + (COSMIC_ENABLED && st.dataExp !== 1 ? `${SEP}${tr('重力 {0} で、手に入るデータを {1} 乗', formatGravity(cosmic.gravity), Math.round(st.dataExp * 1000) / 1000)}` : '')],
       [tr('クリアボーナス'), `×${st.clearMult.toFixed(2)}`, parts(`${base} ×1.00`, 'clearPct')],
       [tr('アドオンのドロップ率'), p(st.dropRate), `${base} ${p(BASE_DROP_RATE)}${total.dropPt ? `${SEP}${tr('上乗せ')} +${p(total.dropPt).replace('%', 'pt')}` : ''}`],
       [tr('データで買う強化の値段'), `×${formatNum(pfx.costMult)}`, pfx.costMult !== 1 ? `${tr('先行投資')} ×0.1` : base],
@@ -531,6 +539,8 @@ export class Ui {
       <div class="stat-table">${condRows.map(([n, v, f]) => `<div class="st-row"><span>${n}</span><b>${f(v)}</b></div>`).join('')}</div>` : ''}
       <div class="addon-label">${tr('今までの記録')}</div>
       <div class="stats-list">
+        ${COSMIC_ENABLED && s.sing.apocalypse ? `<span>${tr('今いる惑星')}</span><span>${planetName(s.cosmic.planet)}</span>
+        <span>${tr('重力')}</span><span>${formatGravity(cosmic.gravity)}</span>` : ''}
         <span>${tr('最も深く到達した深度（この周回）')}</span><span>${s.maxDepth}F</span>
         <span>${tr('最も深く到達した深度（すべての周回）')}</span><span>${Math.max(s.maxDepth, s.prestige.bestDepth)}F</span>
         <span>${tr('プレステージした回数（この周回）')}</span><span>${times2(s.prestige.count)}</span>
