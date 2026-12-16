@@ -8,10 +8,18 @@ import { PLANET_BY_ID, PLANETS, planetGravity, type PlanetId } from './cosmic';
 import { CIVILIZATION_DEPTH } from './config';
 import { canTravel, isDestroyed, planetLock, planetRecord, remnantFrom, remnantOwned } from './travel';
 import type { SaveData } from './save';
+import { CALAMITY_BY_ID, calamityDesc, calamityName, calamityUsable, canActivate, chaosRate, type CalamityId } from './calamity';
+import { calamityIcon, calamityTime } from './ui-calamity';
+import { chaosMax } from './travel';
+import { canBuyStarship, hasStarship, STAGE_NEED, STARSHIP, STARSHIP_BY_ID, stageOpen, type StarshipId } from './starship';
 
 export interface ApocalypseHandlers {
   /** 惑星を移動する（警告と確認は main.ts で出す） */
   travel(to: PlanetId): void;
+  /** STARSHIP の強化を買う */
+  buyStarship(id: StarshipId): void;
+  /** CALAMITY を発動する */
+  activateCalamity(id: CalamityId): void;
 }
 
 type Sub = 'travel' | 'starship' | 'calamity' | 'nexus' | 'multiverse' | 'axiom';
@@ -69,6 +77,8 @@ export class ApocalypsePanel {
   private sub: Sub = 'travel';
   /** 星間航行で選んでいる惑星（null なら今いる惑星） */
   private selected: PlanetId | null = null;
+  /** スターシップで選んでいる強化 */
+  private part: StarshipId | null = null;
 
   constructor(
     private readonly save: SaveData,
@@ -88,9 +98,15 @@ export class ApocalypsePanel {
       { id: 'axiom', name: tr('公理'), lock: later },
     ];
     const cur = subs.find((x) => x.id === this.sub)!;
-    const tabs = subs.map((t) => `<button class="sub-tab${t.id === this.sub ? ' on' : ''}${t.lock ? ' locked' : ''}" data-sub="${t.id}">${t.lock ? LOCK : ''}${t.name}</button>`).join('');
+    // 最初の発動への誘導: 小タブ「カラミティ」を光らせ、開いたら発動ボタンを光らせる
+    const guide = this.guiding();
+    const tabs = subs.map((t) => {
+      const glow = guide && t.id === 'calamity' && this.sub !== 'calamity';
+      return `<button class="sub-tab${t.id === this.sub ? ' on' : ''}${t.lock ? ' locked' : ''}${glow ? ' glow' : ''}" data-sub="${t.id}">${t.lock ? LOCK : ''}${t.name}</button>`;
+    }).join('');
     const body = cur.lock ? `<p class="placeholder">${LOCK} <b>${cur.lock}</b></p>`
-      : this.sub === 'travel' ? this.travelBody() : `<p class="placeholder">${tr('準備中です')}</p>`;
+      : this.sub === 'travel' ? this.travelBody() : this.sub === 'starship' ? this.starshipBody()
+        : this.sub === 'calamity' ? this.calamityBody() : `<p class="placeholder">${tr('準備中です')}</p>`;
     this.root.innerHTML = `<div class="panel-head"><h3>${tr('アポカリプス')}<span>APOCALYPSE</span></h3>
         <div class="frag">${tr('残骸')} <b>${remnantOwned(s)}</b></div></div>
       <div class="sub-tabs">${tabs}</div>
@@ -103,9 +119,124 @@ export class ApocalypsePanel {
       this.selected = g.dataset.planet as PlanetId;
       this.render();
     }));
+    this.root.querySelectorAll<SVGGElement>('[data-part]').forEach((g) => g.addEventListener('click', () => {
+      this.part = g.dataset.part as StarshipId;
+      this.render();
+    }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cal]').forEach((b) => b.addEventListener('click', () => {
+      this.h.activateCalamity(b.dataset.cal as CalamityId);
+    }));
+    this.root.querySelector<HTMLButtonElement>('[data-act="buy-ship"]')?.addEventListener('click', () => {
+      if (this.part) this.h.buyStarship(this.part);
+    });
     this.root.querySelector<HTMLButtonElement>('[data-act="travel"]')?.addEventListener('click', () => {
       const to = this.selected;
       if (to) this.h.travel(to);
+    });
+    this.refresh();
+  }
+
+  /**
+   * スターシップ: 縦長の宇宙船を線で描き、強化を部位に置く。下のエンジンから上の先端へ段階1〜5。
+   * まだ開いていない段階は暗い影。買える強化は点滅する点、買った部位は線が光る
+   */
+  private starshipBody(): string {
+    const s = this.save;
+    // 段階ごとの区画（viewBox 300 × 340。宇宙船は x = 110 を中心に描く。| で区切ったものは別の形）
+    const hull: Record<number, string> = {
+      5: '110,12 132,72 88,72',
+      4: '88,72 132,72 138,132 82,132',
+      3: '82,132 138,132 146,196 74,196',
+      2: '74,196 146,196 146,252 74,252|74,212 50,226 50,262 74,252|146,212 170,226 170,262 146,252',
+      1: '74,252 146,252 156,308 64,308',
+    };
+    const stages = [1, 2, 3, 4, 5].map((n) => {
+      const open = stageOpen(s, n);
+      const built = STARSHIP.some((d) => d.stage === n && hasStarship(s, d.id));
+      const parts = hull[n].split('|');
+      const shapes = parts.map((pt) => `<polygon points="${pt}"/>`).join('');
+      const y = n === 5 ? 50 : n === 4 ? 104 : n === 3 ? 166 : n === 2 ? 226 : 284;
+      const need = STAGE_NEED[n - 1];
+      const label = open ? `STAGE ${n}` : need === 0 ? tr('アポカリプスで解放') : tr('文明を{0}つ滅ぼすと解放', need);
+      return `<g class="ss-stage${open ? ' open' : ''}${built ? ' built' : ''}">${shapes}<text x="186" y="${y}">${label}</text></g>`;
+    }).join('');
+    // エンジンの噴射口と、操縦席の窓（段階1）
+    const deco = `<g class="ss-deco${STARSHIP.some((d) => d.stage === 1 && hasStarship(s, d.id)) ? ' built' : ''}">
+        <path d="M76,308 L72,326 L92,326 L88,308 M128,308 L124,326 L144,326 L140,308"/>
+        <rect x="82" y="264" width="20" height="14" rx="3"/>
+        <path d="M128,262 L128,300 M120,300 L136,300"/>
+      </g>`;
+    const nodes = STARSHIP.filter((d) => stageOpen(s, d.stage)).map((d) => {
+      const cls = ['ss-node', hasStarship(s, d.id) ? 'owned' : canBuyStarship(s, d.id) ? 'buyable' : '', this.part === d.id ? 'sel' : ''].join(' ');
+      return `<g class="${cls}" data-part="${d.id}"><circle class="sm-hit" cx="${d.x}" cy="${d.y}" r="16"/><circle class="ss-dot" cx="${d.x}" cy="${d.y}" r="6"/></g>`;
+    }).join('');
+    const svg = `<svg class="ship" viewBox="0 0 300 340" role="img" aria-label="${tr('スターシップ')}">${stages}${deco}${nodes}</svg>`;
+    return `<div class="starship">${svg}${this.partHtml()}</div>`;
+  }
+
+  /** 選んだ強化の説明と購入ボタン（船の下に出す） */
+  private partHtml(): string {
+    const id = this.part;
+    if (!id) return `<p class="placeholder">${tr('宇宙船の光っている点を押すと、強化の説明が出ます')}</p>`;
+    const d = STARSHIP_BY_ID[id];
+    const owned = hasStarship(this.save, id);
+    const can = canBuyStarship(this.save, id);
+    return `<div class="ss-detail">
+        <div class="planet-head"><b>${d.name}</b><span class="ss-stage-tag">STAGE ${d.stage}</span></div>
+        <p>${d.desc}</p>
+        <button class="start-btn travel-btn" data-act="buy-ship" ${owned || !can ? 'disabled' : ''}>${owned ? tr('取得済み') : tr('残骸 {0} 個で取得する', d.cost)}</button>
+      </div>`;
+  }
+
+  /** CALAMITY を持っていて、まだ一度も発動していないか（誘導の光を出す） */
+  private guiding(): boolean {
+    const c = this.save.cosmic;
+    return calamityUsable(this.save) && !c.activated && c.calamities.length > 0;
+  }
+
+  /** カラミティ: 上に CHAOS の量、下に持っている CALAMITY と発動ボタン */
+  private calamityBody(): string {
+    const s = this.save;
+    if (!calamityUsable(s)) return `<p class="placeholder">${tr('地球では、カラミティが使えません')}</p>`;
+    const c = s.cosmic;
+    const max = chaosMax(s);
+    const head = `<div class="chaos-box">
+        <div class="chaos-row"><span>${tr('カオス')}</span><b data-chaos></b></div>
+        <div class="chaos-bar"><i data-chaos-bar></i></div>
+        <small>${tr('1分に {0} たまる（最大 {1}）', Math.round(chaosRate(s) * 60 * 100) / 100, max)}</small>
+      </div>`;
+    if (c.calamities.length === 0) return `${head}<p class="placeholder">${tr('まだカラミティを持っていません')}</p>`;
+    const glow = this.guiding();
+    const cards = (c.calamities as CalamityId[]).filter((id) => CALAMITY_BY_ID[id]).map((id) => {
+      const d = CALAMITY_BY_ID[id];
+      return `<div class="cal-own" style="--c:${d.color}">
+          <div class="cal-own-head">${calamityIcon(id, 28)}<b>${calamityName(id)}</b><span class="cal-left" data-cal-left="${id}"></span></div>
+          <p>${calamityDesc(id, s.depth)}</p>
+          <div class="cal-own-foot">
+            <span>${tr('効果時間')} ${calamityTime(d.time)}</span>
+            <button class="start-btn cal-go${glow ? ' glow' : ''}" data-cal="${id}">${tr('発動する')}（${tr('カオス')} ${d.cost}）</button>
+          </div>
+        </div>`;
+    }).join('');
+    return `${head}<div class="cal-list">${cards}</div>`;
+  }
+
+  /** 数回/秒の更新（CHAOS の量・発動ボタン・残り時間）。描き直さずに、文字と状態だけ変える */
+  refresh(): void {
+    if (this.sub !== 'calamity') return;
+    const s = this.save;
+    const max = chaosMax(s);
+    const chaos = s.cosmic.chaos;
+    const t = this.root.querySelector<HTMLElement>('[data-chaos]');
+    if (t) t.textContent = `${Math.floor(chaos)} / ${max}`;
+    const bar = this.root.querySelector<HTMLElement>('[data-chaos-bar]');
+    if (bar) bar.style.width = `${Math.min(100, (chaos / max) * 100)}%`;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cal]').forEach((b) => {
+      b.disabled = !canActivate(s, b.dataset.cal as CalamityId);
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-cal-left]').forEach((el) => {
+      const left = s.cosmic.active[el.dataset.calLeft!] ?? 0;
+      el.textContent = left > 0 ? tr('残り {0}秒', Math.ceil(left)) : '';
     });
   }
 

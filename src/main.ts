@@ -14,7 +14,7 @@ import { MISSION_BY_ID, missionStage, recordClear, canChallenge, type MissionId 
 import type { PMissionId } from './prestige';
 import { pfx } from './pfx';
 import {
-  abortPMission, applyAutomaton, autoBuyNodes, buyNode, checkPMissionClear, doPrestige, keyGain, pmCleared, shouldAutoPrestige, startPMission, syncPrestige,
+  abortPMission, applyAutomaton, autoBuyNodes, autoBuyUnlocked, buyNode, checkPMissionClear, doPrestige, keyGain, shouldAutoPrestige, startPMission, syncPrestige,
   type ResetResult,
 } from './prestige';
 import {
@@ -42,7 +42,10 @@ import { applyStaticText, saveLang, tr } from './i18n';
 import { COSMIC_ENABLED } from './features';
 import { syncGravity, type PlanetId } from './cosmic';
 import { canTravel, checkDestroyed, travelTo } from './travel';
+import { buyStarship } from './starship';
 import { planetName } from './ui-apocalypse';
+import { activate, applyCalamity, choosePick, freePick, tickCalamity, type CalamityId } from './calamity';
+import { CalamityView, pickOpen, showPick } from './ui-calamity';
 
 // index.html の決まった文字・タイトル・フォントを、選んだ言語にする
 applyStaticText();
@@ -156,6 +159,8 @@ let rushData0 = new Decimal(0);
 /** ラッシュの効果がかかっているか（通常ミッションのステージにはかからない） */
 const rushActive = () => rush.rushing && !save.missions.active;
 const rushView = new RushView(fieldEl, openRush);
+/** 大型DLC: CALAMITY の発動の演出と、発動中のアイコン */
+const calView = COSMIC_ENABLED ? new CalamityView(fieldEl) : null;
 
 /** バックドアを押した: 30秒の DOPA RUSH を始める */
 function openRush(): void {
@@ -195,7 +200,8 @@ function tickRush(dt: number): void {
 
 /** 今のステージにかける能力値（ラッシュ中なら威力・速度・逆探知・クリア演出を変える） */
 function stageStats() {
-  const st = currentStats(save);
+  let st = currentStats(save);
+  if (COSMIC_ENABLED) st = applyCalamity(st, save, save.depth);
   return rushActive() ? applyRush(st) : st;
 }
 let slowmo = 0;
@@ -305,6 +311,20 @@ const ui = new Ui(save, {
   travel(to) {
     if (COSMIC_ENABLED) travel(to);
   },
+  activateCalamity(id) {
+    if (!COSMIC_ENABLED || !activate(save, id)) return;
+    sim.stats = stageStats();
+    calView?.announce(id, !save.settings.flash);
+    sfx.buy();
+    ui.refreshAll();
+    writeSave(save);
+  },
+  buyStarship(id) {
+    if (!COSMIC_ENABLED || !buyStarship(save, id)) return;
+    sfx.buy();
+    ui.refreshAll();
+    writeSave(save);
+  },
   pressToken(i) {
     if (!pressToken(save, i)) return;
     sfx.buy();
@@ -403,6 +423,8 @@ renderer.setAccent(getTheme(save.settings.theme).visual.accent(save.depth), true
 document.getElementById('startBtn')!.addEventListener('click', async () => {
   document.getElementById('start')!.hidden = true;
   started = true;
+  // 大型DLC: ピック画面を閉じずに終えていたら、もう一度出す
+  if (COSMIC_ENABLED) openPick();
   await sfx.unlock();
 });
 
@@ -563,6 +585,11 @@ function runSingularity(): void {
   showReplay(result);
   afterReset();
   firstStory('singularity');
+  // 大型DLC: その惑星での初回シンギュラリティで、CALAMITY の無料ピック
+  if (COSMIC_ENABLED && save.sing.count === 1) {
+    save.cosmic.pick = freePick(save, 'singularity');
+    openPick();
+  }
 }
 
 /** 暗転ストーリー: プレステージ・シンギュラリティの最初の1回だけ流す（大型DLC: 地球でのときだけ） */
@@ -602,10 +629,26 @@ function travel(to: PlanetId): void {
   if (to === 'eden' && !c.story.eden) {
     c.story.eden = true;
     writeSave(save);
-    showStory('eden');
+    // 「災厄を利用する」を押すと、CALAMITY のピック画面に移る
+    showStory('eden', openPick);
   } else {
     showToast({ kind: 'ARRIVAL', title: tr('{0}に到着しました', planetName(to)), body: '', color: '#8fd8ff' });
+    openPick();
   }
+}
+
+/** 大型DLC: まだ選んでいない CALAMITY のピックがあれば、ピック画面を出す（選ぶまでゲームは止まる） */
+function openPick(): void {
+  const ids = save.cosmic.pick as CalamityId[] | null;
+  if (!ids || pickOpen()) return;
+  writeSave(save);
+  showPick(ids, save.depth, (id) => {
+    if (!choosePick(save, id)) return;
+    // 最初の CALAMITY: アポカリプスのタブと小タブ「カラミティ」を光らせて、発動へ誘導する
+    if (!save.cosmic.activated && !save.tabGlow.includes('apocalypse')) save.tabGlow.push('apocalypse');
+    ui.refreshAll();
+    writeSave(save);
+  });
 }
 
 /** プレステージする（auto: プレステージの自動化によるもの） */
@@ -662,7 +705,7 @@ function afterReset(): void {
 
 /** 強化の自動購入（MANUAL OVERRIDE の報酬）。買える中で一番安いものから順に買う */
 function autoBuy(): void {
-  if (!pmCleared(save, 'manual') || !save.prestige.autoBuy) return;
+  if (!autoBuyUnlocked(save) || !save.prestige.autoBuy) return;
   let bought = false;
   for (let k = 0; k < 200; k++) {
     let best: { id: (typeof UPGRADES)[number]['id']; cost: Decimal } | null = null;
@@ -817,8 +860,10 @@ let uiTimer = 0;
 let saveTimer = 0;
 app.ticker.add((ticker) => {
   const dt = Math.min(0.1, ticker.deltaMS / 1000);
+  // 大型DLC: CALAMITY のピック画面が出ている間は、ゲームを止める
+  const paused = COSMIC_ENABLED && pickOpen();
 
-  if (started) {
+  if (started && !paused) {
     // 最後の1枚を壊した直後は少しだけスローにする
     let scale = 1;
     if (slowmo > 0) {
@@ -854,13 +899,19 @@ app.ticker.add((ticker) => {
       }
     }
     tickRush(dt);
+    if (COSMIC_ENABLED && tickCalamity(save, dt).length > 0) {
+      // 効果が切れたら、すぐに能力値を戻す
+      sim.stats = stageStats();
+      ui.refreshAll();
+    }
     sfx.alarm(sim.state === 'running' && sim.trace > 0.75 ? (sim.trace - 0.75) / 0.25 : 0);
     sfx.update(dt);
   }
 
   // 暗転ストーリー・アポカリプスの画面が出ている間（閉じて消えていく間は除く）は効果音を鳴らさない
   sfx.setSilenced(!!document.querySelector('.apocalypse:not(.out)'));
-  renderer.update(sim, dt * (slowmo > 0 ? 0.5 : 1));
+  renderer.update(sim, paused ? 0 : dt * (slowmo > 0 ? 0.5 : 1));
+  calView?.update(save);
   ui.updateHud(sim);
 
   achTimer += dt;
@@ -873,7 +924,7 @@ app.ticker.add((ticker) => {
   if (uiTimer > 0.2) {
     const elapsed = uiTimer;
     uiTimer = 0;
-    if (started) {
+    if (started && !paused) {
       autoBuy();
       singTick(elapsed);
       // Blueprint の効果時間（装備している間だけ減る）と DataMiner+ の上昇

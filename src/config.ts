@@ -47,3 +47,9 @@ export const CHAOS_EDEN_BONUS = 20;
 export const CIVILIZATION_DEPTH = 1000;
 /** この深度ごとに REMNANT が1つ手に入る */
 export const REMNANT_DEPTH_STEP = 100;
+/** CHAOS が1分にたまる量（ゲームを開いている間だけ。オフラインではたまらない） */
+export const CHAOS_PER_MIN = 1;
+/** EDEN のギミック: CHAOS のたまる速さ +50% */
+export const EDEN_CHAOS_RATE = 1.5;
+/** CALAMITY の倍率が伸びる深度の間隔（「深度100ごとに、さらに ×M」） */
+export const CALAMITY_DEPTH_STEP = 100;

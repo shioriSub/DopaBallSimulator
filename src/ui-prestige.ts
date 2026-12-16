@@ -4,7 +4,7 @@
 import { tr } from './i18n';
 import { formatNum } from './format';
 import {
-  attentionMult, canPrestige, clampAutoDepth, keyGain, KEY_SOFTCAP_DEPTH, NODES, nodeCost, nodeLevel, nodeMaxed, nodeOpen, PMISSION_BY_ID, pmCleared, PRESTIGE_DEPTH,
+  attentionMult, autoPrestigeUnlocked, canPrestige, clampAutoDepth, keyGain, KEY_SOFTCAP_DEPTH, NODES, nodeCost, nodeLevel, nodeMaxed, nodeOpen, PMISSION_BY_ID, PRESTIGE_DEPTH,
   isRepeatRow, type NodeId, type PMissionId,
 } from './prestige';
 import { ACH, hasAch, SMISSION_BY_ID } from './singularity';
@@ -119,7 +119,7 @@ export class PrestigePanel {
   /** プレステージの自動化（ZERO TRUST の報酬）。オンオフと、自動でプレステージする深度 */
   private autoBox(): string {
     const s = this.save;
-    if (!pmCleared(s, 'zerotrust')) return '';
+    if (!autoPrestigeUnlocked(s)) return '';
     const p = s.prestige;
     const depth = clampAutoDepth(p.autoPrestigeDepth);
     const step = (d: number, label: string, title: string) =>

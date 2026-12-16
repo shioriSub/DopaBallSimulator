@@ -18,6 +18,7 @@ import {
 } from './singularity';
 import { emptyLevels, UPGRADES, type Levels } from './upgrades';
 import { tr } from './i18n';
+import { COSMIC_ENABLED } from './features';
 
 /** プレステージできる深度（この深度に到達していればよい） */
 export const PRESTIGE_DEPTH = 101;
@@ -329,6 +330,18 @@ export function pmCleared(save: SaveData, id: PMissionId): boolean {
   return save.prestige.cleared.includes(id);
 }
 
+/** プレステージの自動化が使えるか（ZERO TRUST の報酬。大型DLC: STARSHIP の NAV COMPUTER で惑星へ持ち込める） */
+export function autoPrestigeUnlocked(save: SaveData): boolean {
+  if (pmCleared(save, 'zerotrust')) return true;
+  return COSMIC_ENABLED && save.cosmic.starship.includes('nav');
+}
+
+/** 強化の自動購入が使えるか（DATA LEAK の報酬。大型DLC: STARSHIP の SUPPLY LINE で惑星へ持ち込める） */
+export function autoBuyUnlocked(save: SaveData): boolean {
+  if (pmCleared(save, 'manual')) return true;
+  return COSMIC_ENABLED && save.cosmic.starship.includes('supply');
+}
+
 /** プレステージミッションが解放されているか（実績9行目） */
 export function pmUnlocked(save: SaveData): boolean {
   return ACHIEVEMENTS.filter((a) => a.row === 8).every((a) => save.achievements.includes(a.id));
@@ -407,7 +420,7 @@ export function clampAutoDepth(depth: number): number {
 /** 今、自動でプレステージするべきか（ZERO TRUST の報酬がオンで、決めた深度に着いている） */
 export function shouldAutoPrestige(save: SaveData): boolean {
   const p = save.prestige;
-  return pmCleared(save, 'zerotrust') && p.autoPrestige && save.maxDepth >= clampAutoDepth(p.autoPrestigeDepth) && canPrestige(save);
+  return autoPrestigeUnlocked(save) && p.autoPrestige && save.maxDepth >= clampAutoDepth(p.autoPrestigeDepth) && canPrestige(save);
 }
 
 /** pfx と、ミッションの報酬による式を今の状態に合わせる */

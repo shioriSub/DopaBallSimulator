@@ -639,3 +639,83 @@ input[type=range] { width: 150px; accent-color: var(--cyan); }
 .planet-here { font-size: 11px; color: var(--good); border: 1px solid var(--good); padding: 1px 6px; }
 .travel-btn { margin-top: 8px; align-self: stretch; }
 .travel-btn:disabled { opacity: .45; cursor: default; }
+
+/* ---------- 大型DLC: スターシップ ---------- */
+.starship { display: flex; flex-direction: column; gap: 8px; }
+.ship { display: block; width: 100%; max-height: 360px; }
+.ss-stage polygon { fill: #08111f; stroke: #142338; stroke-width: 1; }
+.ss-stage text { fill: #3e5675; font-size: 10px; font-family: var(--num); }
+.ss-stage.open polygon { fill: rgba(63, 224, 255, .04); stroke: var(--line); stroke-width: 1.4; stroke-dasharray: 3 3; }
+.ss-stage.open text { fill: var(--muted); }
+.ss-stage.built polygon { stroke: var(--cyan); stroke-dasharray: none; filter: drop-shadow(0 0 3px var(--cyan)); }
+.ss-stage.built text { fill: var(--cyan); }
+.ss-deco { fill: none; stroke: var(--line); stroke-width: 1.2; }
+.ss-deco.built { stroke: var(--cyan); }
+.ss-node { cursor: pointer; }
+.ss-dot { fill: #1c2c44; stroke: var(--muted); stroke-width: 1.5; }
+.ss-node.buyable .ss-dot { fill: var(--gold); stroke: #fff; animation: ss-blink 1.1s ease-in-out infinite; }
+.ss-node.owned .ss-dot { fill: var(--cyan); stroke: #fff; }
+.ss-node.sel .ss-dot { stroke: #fff; stroke-width: 2.5; }
+@keyframes ss-blink { 50% { opacity: .35; } }
+.ss-detail { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.7; }
+.ss-stage-tag { font-family: var(--num); font-size: 10px; color: var(--muted); }
+
+/* ---------- 大型DLC: CALAMITY ---------- */
+.sub-tab.glow, .cal-go.glow { color: #fff; border-color: var(--cyan); animation: tab-glow 1.1s ease-in-out infinite; }
+.chaos-box { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line-soft); background: rgba(197, 139, 255, .05); }
+.chaos-row { display: flex; justify-content: space-between; font-size: 13px; }
+.chaos-row b { font-family: var(--num); color: #e0b8ff; }
+.chaos-bar { height: 6px; background: #120c22; border: 1px solid #3a2a5c; }
+.chaos-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8b5cff, #ff5fd2); transition: width .2s linear; }
+.chaos-box small { color: var(--muted); font-size: 11px; }
+.cal-list { display: flex; flex-direction: column; gap: 8px; }
+.cal-own { border: 1px solid var(--line-soft); border-left: 3px solid var(--c); padding: 8px 10px; background: rgba(10, 26, 51, .5); }
+.cal-own-head { display: flex; align-items: center; gap: 8px; color: var(--c); }
+.cal-own-head b { color: var(--text); font-size: 14px; }
+.cal-left { margin-left: auto; font-family: var(--num); font-size: 12px; color: var(--good); }
+.cal-own p { margin: 6px 0; font-size: 12px; line-height: 1.6; }
+.cal-own small, .cal-card small { color: var(--muted); }
+.cal-own-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.cal-go { padding: 6px 12px; font-size: 12px; }
+.cal-go:disabled { opacity: .4; cursor: default; animation: none; }
+
+/* ピック画面: 3枚のカードを中央から広げる */
+.cal-pick { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(2, 4, 12, .82); animation: cal-fade .3s ease-out; }
+@keyframes cal-fade { from { opacity: 0; } }
+.cal-pick-box { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; max-width: 760px; }
+.cal-pick-title { font-family: Orbitron, sans-serif; font-weight: 900; letter-spacing: .3em; color: #ff8fb0; text-shadow: 0 0 12px rgba(255, 80, 140, .8); font-size: 22px; }
+.cal-pick-sub { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+.cal-cards { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.cal-card {
+  width: 200px; min-height: 230px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 12px;
+  border: 1px solid var(--c); background: linear-gradient(180deg, rgba(10, 26, 51, .95), rgba(3, 8, 20, .95));
+  color: var(--text); cursor: pointer; text-align: center; font: inherit;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--c) 35%, transparent);
+  animation: cal-deal .55s cubic-bezier(.2, .9, .3, 1.15) backwards; animation-delay: calc(var(--i) * 60ms);
+}
+.cal-card:hover { transform: translateY(-4px); box-shadow: 0 0 26px color-mix(in srgb, var(--c) 70%, transparent); }
+.cal-card .cal-icon { color: var(--c); filter: drop-shadow(0 0 6px var(--c)); }
+.cal-card b { font-size: 17px; }
+.cal-card-desc { font-size: 12px; line-height: 1.6; flex: 1; }
+.cal-card-meta { font-size: 11px; color: var(--muted); }
+@keyframes cal-deal { from { opacity: 0; transform: translateX(calc(var(--off) * 212px)) scale(.7) rotate(calc(var(--off) * 6deg)); } }
+@media (max-width: 680px) { .cal-card { width: 100%; min-height: 0; } @keyframes cal-deal { from { opacity: 0; transform: scale(.7); } } }
+
+/* 発動の演出と、発動中のアイコン（ゲーム画面の上） */
+.cal-banner {
+  position: absolute; z-index: 3; left: 0; right: 0; top: 38%; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--c);
+  text-shadow: 0 0 12px var(--c); animation: cal-banner 2s ease-in-out forwards;
+}
+.cal-banner .cal-icon { filter: drop-shadow(0 0 10px var(--c)); }
+.cal-banner b { font-size: 28px; font-weight: 900; color: #fff; letter-spacing: .08em; }
+.cal-banner.small { animation-duration: 1s; }
+.cal-banner.small b { font-size: 16px; }
+@keyframes cal-banner {
+  0% { opacity: 0; transform: translateY(40px); }
+  25%, 70% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-40px); }
+}
+.cal-active { position: absolute; z-index: 2; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+.cal-chip { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 4px; background: rgba(3, 8, 20, .75); border: 1px solid var(--c); color: var(--c); }
+.cal-chip span { font-family: var(--num); font-size: 11px; color: #fff; min-width: 30px; text-align: right; }

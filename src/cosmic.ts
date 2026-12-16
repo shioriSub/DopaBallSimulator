@@ -59,12 +59,18 @@ export interface CosmicState {
   story: { eden: boolean };
   /** STARSHIP を強化せずに EDEN へ出発しようとしたときの警告を見たか（一度だけ出す） */
   warnedStarship: boolean;
+  /** まだ選んでいない CALAMITY のピックの候補（ピック画面を閉じずに再読み込みしても、なくならないようにする） */
+  pick: string[] | null;
+  /** EDEN の最初の訪問か（ピックの候補を固定する。CALAMITY のチュートリアル） */
+  tutorial: boolean;
+  /** CALAMITY を一度でも発動したか（最初の発動へ誘導する光を消す） */
+  activated: boolean;
 }
 
 export function newCosmicState(): CosmicState {
   return {
     planet: 'earth', records: {}, remnantSpent: 0, starship: [], chaos: 0, calamities: [], active: {}, visited: [], destroyed: [],
-    story: { eden: false }, warnedStarship: false,
+    story: { eden: false }, warnedStarship: false, pick: null, tutorial: false, activated: false,
   };
 }
 
@@ -87,6 +93,9 @@ export function mergeCosmic(base: CosmicState, parsed: Partial<CosmicState> | un
     destroyed: list<PlanetId>(parsed.destroyed, []).filter(known),
     story: { ...base.story, ...(parsed.story ?? {}) },
     warnedStarship: parsed.warnedStarship === true,
+    pick: Array.isArray(parsed.pick) && parsed.pick.length > 0 ? parsed.pick.filter((x) => typeof x === 'string') : null,
+    tutorial: parsed.tutorial === true,
+    activated: parsed.activated === true,
   };
 }
 

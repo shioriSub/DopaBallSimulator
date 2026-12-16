@@ -126,3 +126,23 @@ describe('文明の滅亡', () => {
     expect(checkDestroyed(s)).toBe(false);
   });
 });
+
+describe('STARSHIP', () => {
+  it('段階1は REMNANT 5 で買え、自動化を惑星へ持ち込める', async () => {
+    const { buyStarship, canBuyStarship, stageOpen } = await import('./starship');
+    const { autoBuyUnlocked, autoPrestigeUnlocked } = await import('./prestige');
+    const s = afterApocalypse();
+    expect(stageOpen(s, 1)).toBe(true);
+    expect(stageOpen(s, 2)).toBe(false);
+    expect(buyStarship(s, 'nav')).toBe(true);
+    expect(buyStarship(s, 'nav')).toBe(false); // 一度きり
+    expect(remnantOwned(s)).toBe(7);
+    travelTo(s, 'eden');
+    expect(autoPrestigeUnlocked(s)).toBe(true);
+    expect(autoBuyUnlocked(s)).toBe(false);
+    expect(s.cosmic.starship).toEqual(['nav']);
+    // REMNANT が足りないと買えない
+    s.cosmic.remnantSpent = 10;
+    expect(canBuyStarship(s, 'supply')).toBe(false);
+  });
+});

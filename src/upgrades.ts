@@ -5,7 +5,7 @@
  */
 
 import { BASE_DROP_RATE } from './addons';
-import { D, Decimal, ZERO, type DecimalSource } from './big';
+import { D, Decimal, ONE, ZERO, type DecimalSource } from './big';
 import { formatNum } from './format';
 import { tr } from './i18n';
 import { emptyMods, type Mods } from './mods';
@@ -219,6 +219,10 @@ export interface Stats {
   damageExp: number;
   /** 手に入るデータにかける指数（DLC の重力。1 なら変わらない） */
   dataExp: number;
+  /** 威力の指数（重力）をかけたあとにかける倍率（DLC の CALAMITY。重力に削られない） */
+  postExpPower: Decimal;
+  /** 過剰複製の威力の倍率にかける倍率（DLC の核分裂） */
+  overflowX: number;
   /** 条件付きの威力 +%（ボス戦、ゲージ30%未満、ゲージ75%超） */
   bossPowerPct: number;
   /** ボス戦と通常ミッションでの威力 +%（Rootkit） */
@@ -424,6 +428,8 @@ export function buildStats(
     // px.trace は、下限のあとでかける
     traceMult: v('trace') * Math.max(MIN_TRACE_MULT, 1 - mods.traceRedPct + mods.tracePenaltyPct) * px.trace,
     hitGain: finishHitGain(mods.hitGainPct),
+    postExpPower: ONE,
+    overflowX: 1,
     dropRate: BASE_DROP_RATE + mods.dropPt,
     breakHeal: mods.breakHeal,
     hitDataPct: mods.hitDataPct,

@@ -11,7 +11,7 @@ import { cssColor } from './zone';
 import { isThemeAvailable, THEMES, type ThemeId } from './themes';
 import { currentStats, modsOf } from './inventory';
 import { pfx } from './pfx';
-import { COMPRESS_MAX_LEVEL, PMISSION_BY_ID, pmCleared, prestigeMults } from './prestige';
+import { autoBuyUnlocked, COMPRESS_MAX_LEVEL, PMISSION_BY_ID, pmCleared, prestigeMults } from './prestige';
 import type { Mods } from './mods';
 import type { SaveData } from './save';
 import { showToast } from './toast';
@@ -201,6 +201,7 @@ export class Ui {
   refresh(): void {
     if (this.tab === 'upgrade') this.refreshUpgrades();
     if (this.tab === 'addon') this.addonPanel.refreshUpdates();
+    if (this.tab === 'apocalypse') this.apoPanel?.refresh();
     // 実績の進み具合や統計は1秒ごとに描き直す
     if (++this.slowTimer >= 5) {
       this.slowTimer = 0;
@@ -357,7 +358,7 @@ export class Ui {
       sync();
       this.panel.appendChild(row);
     };
-    if (pmCleared(this.save, 'manual')) {
+    if (autoBuyUnlocked(this.save)) {
       add(tr('強化の自動購入'), tr('買える中で一番安い強化から、自動で買います'), () => p.autoBuy, (v) => (p.autoBuy = v));
     }
     if (pmCleared(this.save, 'narrow')) {

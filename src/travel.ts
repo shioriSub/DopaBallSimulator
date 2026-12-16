@@ -5,6 +5,7 @@
 import { CHAOS_EDEN_BONUS, CHAOS_MAX, CIVILIZATION_DEPTH, REMNANT_DEPTH_STEP } from './config';
 import { PLANET_BY_ID, PLANETS, syncGravity, type PlanetId } from './cosmic';
 import { newSave, type SaveData } from './save';
+import { freePick } from './calamity';
 
 /** 今の周回で最も深く到達した深度（その惑星で今遊んでいる分） */
 function currentBest(save: SaveData): number {
@@ -103,12 +104,16 @@ export function travelTo(save: SaveData, to: PlanetId): void {
     presets: sg.presets, autoSing: sg.autoSing, autoToken: sg.autoToken, skillAuto: sg.skillAuto, autoUpdate: sg.autoUpdate,
     apocalypse: sg.apocalypse, lastSeen: sg.lastSeen,
   };
+  // EDEN の最初の訪問だけ、CALAMITY のピックの候補を固定する（チュートリアル）
+  c.tutorial = to === 'eden' && !c.visited.includes('eden');
   c.planet = to;
   if (to !== 'earth' && !c.visited.includes(to)) c.visited.push(to);
   // CALAMITY は惑星ごとに持ち直す。CHAOS は最大所持量の半分を持って着く（地球では使えない）
   c.calamities = [];
   c.active = {};
   c.chaos = to === 'earth' ? 0 : Math.floor(chaosMax(save) / 2);
+  // 着いたらすぐに、無料ピックをする（地球では CALAMITY が使えない）
+  c.pick = freePick(save, 'arrival');
   syncGravity(c);
 }
 

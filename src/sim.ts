@@ -250,7 +250,13 @@ export class StageSim {
   /** 今の1回あたりの威力（基本の威力 + 共有の上昇分）× 倍率 × 過剰複製の倍率（LOCKDOWN レベル5 ならさらに指数） */
   get hitPower(): Decimal {
     const base = this.shared.add(this.stats.power).mul(this.powerMult * this.overflowMult).mul(this.stats.finalPowerMult);
-    return applyPowerExp(applyPowerExp(base, this.stats.powerExp), this.stats.damageExp);
+    return applyPowerExp(this.postExp(applyPowerExp(base, this.stats.powerExp)), this.stats.damageExp);
+  }
+
+  /** 大型DLC: CALAMITY の威力の倍率（重力の指数のあとにかける） */
+  private postExp(d: Decimal): Decimal {
+    if (COSMIC_ENABLED && this.stats.postExpPower.neq(1)) return d.mul(this.stats.postExpPower);
+    return d;
   }
 
   /** データの倍率（ゲージ50%未満の間は上乗せがある） */
@@ -262,7 +268,7 @@ export class StageSim {
   /** 威力にかかる過剰複製の倍率 */
   get overflowMult(): number {
     // 上限を超えた分は、ボールが本当に増えたのと同じ強さにする（衝突回数がボール数に比例するため）
-    return (this.cap + this.overflow * (1 + this.stats.overflowPct)) / this.cap;
+    return (this.cap + this.overflow * (1 + this.stats.overflowPct) * this.stats.overflowX) / this.cap;
   }
 
   get layerCount(): number {
@@ -314,7 +320,7 @@ export class StageSim {
         b.vx = clamp(b.vx + (rand() - 0.5) * 70 * s, -maxVx, maxVx);
         // 小さい倍率（層・クリティカル）は number でまとめてから、最後に1回だけ Decimal にかける
         let k = layerMult;
-        const base = applyPowerExp(this.shared.add(st.power).mul(mult), exp);
+        const base = this.postExp(applyPowerExp(this.shared.add(st.power).mul(mult), exp));
         const halfHp = layer.hp.lt(halfMax);
         const crit = st.critChance + (halfHp ? st.halfHpCrit : 0);
         const dCrit = st.doubleCrit + (halfHp ? st.halfHpDoubleCrit : 0);
