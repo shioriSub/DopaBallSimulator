@@ -92,12 +92,12 @@ describe('惑星の移動', () => {
     expect(s.addons.unlocked).toBe(true);
   });
 
-  it('エデンに着くと重力は1.5G、CHAOS は最大の半分。地球に戻ると1G', () => {
+  it('エデンに着くと重力は1.2G、CHAOS は最大の半分。地球に戻ると1G', () => {
     const s = afterApocalypse();
     travelTo(s, 'eden');
     expect(s.cosmic.planet).toBe('eden');
     expect(s.cosmic.visited).toEqual(['eden']);
-    expect(cosmic.gravity).toBe(1.5);
+    expect(cosmic.gravity).toBe(1.2);
     expect(s.cosmic.chaos).toBe(30);
     travelTo(s, 'earth');
     expect(cosmic.gravity).toBe(1);

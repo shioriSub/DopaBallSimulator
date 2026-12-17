@@ -12,6 +12,7 @@ import type { SaveData } from './save';
 const ICONS: Partial<Record<CalamityId, string>> = {
   solar: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   fission: '<circle cx="12" cy="12" r="2"/><circle cx="5.5" cy="7" r="2.5"/><circle cx="18.5" cy="17" r="2.5"/><circle cx="18.5" cy="7" r="2.5"/><circle cx="5.5" cy="17" r="2.5"/><path d="M7.5 8.5 10.3 10.8M13.7 13.2l2.8 2.3M16.5 8.5l-2.8 2.3M10.3 13.2l-2.8 2.3"/>',
+  swarm: '<circle cx="12" cy="5" r="2"/><circle cx="6" cy="10" r="2"/><circle cx="18" cy="10" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="4.5" cy="17.5" r="2"/><circle cx="10" cy="19" r="2"/><circle cx="15.5" cy="18" r="2"/><circle cx="20" cy="16" r="1.5"/>',
   thermal: '<path d="M12 2.5c.6 3.6 5.5 5.7 5.5 11.5a5.5 5.5 0 0 1-11 0c0-2.8 1.6-4.7 2.9-5.8.1 2.6 1.2 3.8 2.3 3.8.4-3.8-.7-6 .3-9.5z"/><path d="M12 21a2.3 2.3 0 0 1-2.3-2.3c0-1.6 1.4-2.3 2.3-4 .9 1.7 2.3 2.4 2.3 4A2.3 2.3 0 0 1 12 21z"/>',
   meteor: '<circle cx="15.5" cy="15.5" r="4.5"/><path d="M3 3l8.5 8.5M8 2.5l5 5M2.5 8l5 5"/>',
   pulsar: '<circle cx="12" cy="12" r="2.6"/><path d="M12 2v6M12 16v6M6 12H3M21 12h-3"/><ellipse cx="12" cy="12" rx="9" ry="3.2"/>',

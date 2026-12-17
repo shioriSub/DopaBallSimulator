@@ -24,16 +24,16 @@ afterEach(() => {
 });
 
 describe('重力', () => {
-  it('惑星の重力: 地球は1G、エデンは1.5G', () => {
+  it('惑星の重力: 地球は1G、エデンは1.2G', () => {
     expect(planetGravity('earth')).toBe(1);
-    expect(planetGravity('eden')).toBe(1.5);
+    expect(planetGravity('eden')).toBe(1.2);
   });
 
   it('ボール威力とデータの指数を重力で割る', () => {
     syncGravity({ ...newCosmicState(), planet: 'eden' });
     const st = buildStats(emptyLevels());
-    expect(st.powerExp).toBeCloseTo(1 / 1.5);
-    expect(st.dataExp).toBeCloseTo(1 / 1.5);
+    expect(st.powerExp).toBeCloseTo(1 / 1.2);
+    expect(st.dataExp).toBeCloseTo(1 / 1.2);
   });
 
   it('ほかの指数の効果をかけたあとで、最後に重力で割る（LOCKDOWN の1.05乗なら 1.05 ÷ 1.5 = 0.7）', () => {

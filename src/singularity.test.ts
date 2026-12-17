@@ -40,10 +40,11 @@ const ready = (s: SaveData) => {
 };
 
 describe('実績10〜16行目', () => {
-  it('16行・80個あり、id が重ならない', () => {
-    expect(ROWS.length).toBe(16);
-    expect(ACHIEVEMENTS.length).toBe(80);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(80);
+  it('本編は16行・80個あり、id が重ならない（17行目からは大型DLC）', () => {
+    const main = ACHIEVEMENTS.filter((a) => a.row < 16);
+    expect(ROWS.filter((r) => r.row < 16).length).toBe(16);
+    expect(main.length).toBe(80);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
     for (let r = 0; r < 16; r++) expect(ACHIEVEMENTS.filter((a) => a.row === r).length).toBe(5);
   });
   it('THE END は、ほかのすべての実績を集めると達成', () => {
@@ -625,10 +626,14 @@ describe('ほかの実績の効果', () => {
     s.sing.tokens = 3;
     give(s, ACH.scalingLaw, ACH.absoluteZero, ACH.solitude, ACH.gridlock, ACH.maelstrom, ACH.theEnd, ACH.superintelligence);
     const after = currentStats(s);
-    expect(after.hitGain.div(before.hitGain).toNumber()).toBeCloseTo(1000);
+    // HEAT DEATH と OVERPRODUCTION も深度1つごとに ×1.02（2026-12-17 に ×1,000 から変更）
+    expect(after.hitGain.div(before.hitGain).toNumber()).toBeCloseTo(1.02);
     // SCALING LAW はトークン1つごとに ×1.2（3つで ×1.728）
-    expect(after.finalPowerMult / before.finalPowerMult / (1.2 ** 3 * 1e3 * 1e6)).toBeCloseTo(1);
-    expect(after.dataMult / before.dataMult / (1.2 ** 3 * 1e3)).toBeCloseTo(1);
+    // MILLENNIUM は深度1つごとに ×1.02、THE END は ×100（2026-12-17 に変更）
+    expect(after.finalPowerMult / before.finalPowerMult / (1.2 ** 3 * 1.02 * 100)).toBeCloseTo(1);
+    s.depth = 100;
+    expect(currentStats(s).finalPowerMult / before.finalPowerMult / (1.2 ** 3 * 1.02 ** 100 * 100)).toBeCloseTo(1);
+    expect(after.dataMult / before.dataMult / (1.2 ** 3 * 1.02)).toBeCloseTo(1);
     // MAELSTROM の逆探知 ×0.5 は 2026-12-10 にパッチ半分（ZERO-DAY EXPLOIT）へ変更
     expect(after.traceMult / before.traceMult).toBeCloseTo(1);
     // SUPERINTELLIGENCE の指数 +0.1 は 2026-12-12 にスキルが残る効果へ変更

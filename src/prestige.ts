@@ -16,7 +16,7 @@ import {
   ACH, automatonLevels, automatonPMissions, effPrestigeCount, STARVATION_HP_DEPTH, HONEYPOT_HP_DEPTH, HONEYPOT_TRACE_PER_HIT, QUARANTINE_HP_DEPTH, ENTROPY_EXP, hasAch, hasPrompt,
   singMods, singMults,
 } from './singularity';
-import { emptyLevels, UPGRADES, type Levels } from './upgrades';
+import { compressHitGain, emptyLevels, UPGRADES, type Levels } from './upgrades';
 import { tr } from './i18n';
 import { COSMIC_ENABLED } from './features';
 
@@ -169,7 +169,7 @@ export const NO_PRESTIGE: PrestigeMults = {
 
 /** 圧縮機能の倍率（1段階ごと。sim からも使うので config に置く） */
 export { COMPRESS_BALLS, COMPRESS_POWER, COMPRESS_HIT_GAIN } from './config';
-import { COMPRESS_HIT_GAIN, COMPRESS_POWER } from './config';
+import { COMPRESS_POWER } from './config';
 /** 圧縮の段階の上限（SECOND SINGULARITY で選べるようになる） */
 export const COMPRESS_MAX_LEVEL = 3;
 
@@ -207,7 +207,7 @@ export function prestigeMults(save: SaveData): PrestigeMults {
   hitGain *= (2 * att) ** lvOf(save, 'n44');
   if (compress > 0) {
     power *= COMPRESS_POWER ** compress;
-    hitGain *= COMPRESS_HIT_GAIN ** compress;
+    hitGain *= compressHitGain() ** compress;
   }
   const sm = singMults(save);
   power *= sm.power;

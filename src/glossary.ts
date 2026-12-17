@@ -9,8 +9,11 @@ import { pmCleared } from './prestige';
 import type { SaveData } from './save';
 import { promptsUnlocked, ROW_SMISSION, singUnlocked, updatesUnlocked } from './singularity';
 import { rowDone } from './achievements';
+import { COSMIC_ENABLED } from './features';
+import { METEOR, PULSAR } from './calamity';
+import { PROTOSTAR_X, PROTOSTAR_X_THERMAL, PULSAR_INTERVAL, PULSAR_MAX_BULLETS } from './config';
 
-export type TermCat = 'basic' | 'stage' | 'addon' | 'mission' | 'prestige' | 'singularity' | 'end';
+export type TermCat = 'basic' | 'stage' | 'addon' | 'mission' | 'prestige' | 'singularity' | 'end' | 'cosmic';
 
 export interface TermDef {
   id: string;
@@ -32,6 +35,7 @@ export const TERM_CATS: { id: TermCat; name: string }[] = [
   { id: 'prestige', name: tr('プレステージ') },
   { id: 'singularity', name: tr('シンギュラリティ') },
   { id: 'end', name: tr('終末') },
+  ...(!COSMIC_ENABLED ? [] : [{ id: 'cosmic' as const, name: tr('宇宙') }]),
 ];
 
 const addons = (s: SaveData) => s.addons.unlocked;
@@ -178,7 +182,48 @@ export const TERMS: TermDef[] = [
   { id: 'pii', cat: 'end', name: tr('個人情報'), when: apocalypse,
     game: tr('今まで集めてきたデータの正体。'),
     lore: tr('口座、記録、名前。人が社会で生きていくための情報。それが書き換えられたとき、社会は止まった。') },
+
+  // ---------- 宇宙（大型DLC「COSMIC BREACH」） ----------
+  ...(!COSMIC_ENABLED ? [] : cosmicTerms()),
 ];
+
+/** 大型DLC の用語（DLC が無効なら載せない） */
+function cosmicTerms(): TermDef[] {
+  const edenVisited = (s: SaveData) => s.cosmic.visited.includes('eden');
+  return [
+    { id: 'planet', cat: 'cosmic', name: tr('惑星'), when: apocalypse,
+      game: tr('星間航行で移る先。惑星ごとに重力やギミックが違い、着くと深度1からやり直す。'),
+      lore: tr('地球の外にある星。AI が次に個人情報を狙う場所。') },
+    { id: 'gravity', cat: 'cosmic', name: tr('重力'), when: apocalypse,
+      game: tr('惑星ごとの重さ。重いほど、ボール威力と手に入るデータに指数がかかり、伸びにくくなる。'),
+      lore: tr('星ごとの通信の重さ。遠く重い星ほど、DOPA を送り込むのが難しい。') },
+    { id: 'remnant', cat: 'cosmic', name: tr('残骸'), when: apocalypse,
+      game: tr('惑星ごとに、最も深く到達した深度100ごとに1つ手に入る。スターシップの強化に使う。'),
+      lore: tr('滅ぼした文明から持ち出した、システムの破片。') },
+    { id: 'starship', cat: 'cosmic', name: tr('スターシップ'), when: apocalypse,
+      game: tr('残骸で強化する宇宙船。強化すると、惑星を移るときに機能や進み具合を持ち込める。'),
+      lore: tr('AI が星から星へ渡るための船。') },
+    { id: 'civilization', cat: 'cosmic', name: tr('文明'), when: edenVisited,
+      game: tr('惑星で深度1000に届くと、その惑星の文明を滅ぼしたことになり、永続バフが手に入る。'),
+      lore: tr('地球の外で暮らす知的生命。AI にとっては、まだ流出させていない個人情報の持ち主。') },
+    { id: 'calamity', cat: 'cosmic', name: tr('カラミティ'), when: edenVisited,
+      game: tr('カオスを使って発動する、時間制限つきの強力な効果。惑星ごとにピックして手に入れる。'),
+      lore: tr('星を襲う災厄。AI は、揺らいだ防壁のすき間から入り込む。') },
+    { id: 'chaos', cat: 'cosmic', name: tr('カオス'), when: edenVisited,
+      game: tr('カラミティの発動に使う。ゲームを開いている間、時間がたつとたまる。'),
+      lore: tr('災厄が星にもたらす混乱。混乱が大きいほど、防壁は揺らぐ。') },
+    { id: 'specialBall', cat: 'cosmic', name: tr('特殊ボール'),
+      when: (s) => s.cosmic.calamities.some((id) => id === 'meteor' || id === 'pulsar' || id === 'protostar'),
+      game: tr('カラミティで呼ぶ、通常のボールとは違う動きと攻撃をするボール。増殖せず、ボールの上限にも数えない。'),
+      lore: tr('災厄の力をまとった、特別な DOPA。') },
+    { id: 'meteor', cat: 'cosmic', name: tr('隕石'), when: (s) => s.cosmic.calamities.includes('meteor'),
+      game: tr('カラミティ「隕石」で呼ぶ特殊ボール。ゆっくり昇っては急降下し、必ずクリティカルになる。壊した層を貫いて、次の層へ落ちていく。威力 = 通常のボールの威力 × ボールの数 × {0}、深度100ごとに、さらに ×{1}。', METEOR.base.toLocaleString('en-US'), METEOR.step) },
+    { id: 'pulsar', cat: 'cosmic', name: tr('パルサー'), when: (s) => s.cosmic.calamities.includes('pulsar'),
+      game: tr('カラミティ「パルサー」で呼ぶ特殊ボール。画面の上に浮かび、{0}秒ごとに弾を撃つ。弾の数 = 圧縮する前の増殖数。弾1つの威力 = 通常のボールの威力 × ボールの数 × {1}、深度100ごとに、さらに ×{2}。弾が{3}個を超えると1本のレーザーにまとまり（威力は弾の数の分）、層を壊したときに余ったダメージを次の層に持ち越す。クリティカルは出ない。', PULSAR_INTERVAL, PULSAR.base, PULSAR.step, PULSAR_MAX_BULLETS) },
+    { id: 'protostar', cat: 'cosmic', name: tr('原始星'), when: (s) => s.cosmic.calamities.includes('protostar'),
+      game: tr('カラミティ「原始星」で呼ぶ特殊ボール。威力は通常のボールの威力 × ボールの数から始まり、当たるたびに ×{0}（熱異常の発動中は ×{1}）、速さも上がる。速さの上限を超えた分は、威力に変わる。育った強さは、効果時間が続くあいだ残る。', 1 + PROTOSTAR_X, 1 + PROTOSTAR_X_THERMAL) },
+  ];
+}
 
 /** 条件を満たした用語を辞典に載せる。新しく載ったものがあれば true（通知は出さない） */
 export function syncGlossary(save: SaveData): boolean {

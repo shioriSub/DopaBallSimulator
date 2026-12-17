@@ -88,6 +88,8 @@ export interface SaveData {
     smRunClears: number;
     /** ENTROPY 中のボールの威力（すべての倍率と指数をかけたあと）の最大値の log10（HEAT DEATH） */
     entropyPowerLog: number;
+    /** 大型DLC: いちばん大きかったボールの威力の log10（すべての倍率と指数をかけたあと。BREAK INFINITY） */
+    maxPowerLog: number;
   };
   /** 達成した実績の id */
   achievements: string[];
@@ -145,7 +147,7 @@ export function newSave(): SaveData {
     maxDepth: 1,
     levels: emptyLevels(),
     settings: { autoAdvance: true, volume: 0.7, shake: true, flash: true, shards: true, theme: 'standard', otherToasts: true, backlogAuto: true, dismantleOwnedZeroDay: false, bulkKeepTimed: true, warnDismantle: true, warnTakeUpdate: true, warnPrestige: true, warnSingularity: true, warnReset: true },
-    stats: { totalData: ZERO, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0, bestKeyGain: 0, autopilot: false, smNodes: 0, smMissionClears: 0, bestPlusRarity: -1, quarantineOverflow: 0, smRunClears: 0, entropyPowerLog: 0 },
+    stats: { totalData: ZERO, layersBroken: 0, clears: 0, addonDrops: 0, merges: 0, crits: 0, addonsGot: 0, bestRarity: -1, bestMergedRarity: -1, maxBalls: 0, maxOverflow: 0, doubleCrits: 0, bestKeyGain: 0, autopilot: false, smNodes: 0, smMissionClears: 0, bestPlusRarity: -1, quarantineOverflow: 0, smRunClears: 0, entropyPowerLog: 0, maxPowerLog: 0 },
     achievements: [],
     addons: newAddonState(),
     missionsUnlocked: false,

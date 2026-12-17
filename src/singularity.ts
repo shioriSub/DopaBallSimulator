@@ -6,7 +6,7 @@
  * - シンギュラリティミッション: 強い弱体化を受けて、どこまで深く潜れるかの記録で効果が決まる
  * - アップデート: アドオンにパッチを当てて、レア度が2段階下がった + のアドオンにする
  */
-import { ACHIEVEMENTS, rowDone, SCALING_LAW_MULT, SM_START_BACK } from './achievements';
+import { ACHIEVEMENTS, HEAT_DEATH_PER_DEPTH, MILLENNIUM_POWER_PER_DEPTH, OVERPRODUCTION_PER_DEPTH, rowDone, SCALING_LAW_MULT, SM_START_BACK, THE_END_POWER } from './achievements';
 import { D, Decimal, log10 } from './big';
 import { ADDON_BY_ID, bonusDefs, hasRoll, mainEffect, makeItem, ROLL_MAX, ROLL_MIN, valuesOf, type AddonId, type AddonItem, type Rarity } from './addons';
 import { grantZeroDay, inventory } from './inventory';
@@ -677,10 +677,11 @@ export function singMults(save: SaveData): SingMults {
     r.power *= m;
     r.data *= m;
   }
-  if (hasAch(save, ACH.absoluteZero)) r.power *= 1000;
-  if (hasAch(save, ACH.solitude)) r.hitGain *= 1000;
-  if (hasAch(save, ACH.gridlock)) r.data *= 1000;
-  if (hasAch(save, ACH.theEnd)) r.power *= 1e6;
+  // MILLENNIUM と THE END: 今の深度1つごとに（序盤は弱く、深いほど強い）
+  if (hasAch(save, ACH.absoluteZero)) r.power *= Math.pow(MILLENNIUM_POWER_PER_DEPTH, save.depth);
+  if (hasAch(save, ACH.solitude)) r.hitGain *= Math.pow(HEAT_DEATH_PER_DEPTH, save.depth);
+  if (hasAch(save, ACH.gridlock)) r.data *= Math.pow(OVERPRODUCTION_PER_DEPTH, save.depth);
+  if (hasAch(save, ACH.theEnd)) r.power *= THE_END_POWER;
   return r;
 }
 

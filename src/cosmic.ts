@@ -22,7 +22,7 @@ export interface PlanetDef {
 /** 惑星の一覧（名前は ui-apocalypse.ts で訳す） */
 export const PLANETS: readonly PlanetDef[] = [
   { id: 'earth', gravity: 1, group: 0, ready: true },
-  { id: 'eden', gravity: 1.5, group: 1, ready: true },
+  { id: 'eden', gravity: 1.2, group: 1, ready: true },
   { id: 'marea', gravity: 2, group: 2, ready: false },
   { id: 'caligo', gravity: 2, group: 2, ready: false },
   { id: 'glacies', gravity: 2.5, group: 2, ready: false },
@@ -65,12 +65,14 @@ export interface CosmicState {
   tutorial: boolean;
   /** CALAMITY を一度でも発動したか（最初の発動へ誘導する光を消す） */
   activated: boolean;
+  /** 原始星の育ち具合（効果時間が続くあいだは、ステージをまたいで残す） */
+  protostar: { hits: number; log: number };
 }
 
 export function newCosmicState(): CosmicState {
   return {
     planet: 'earth', records: {}, remnantSpent: 0, starship: [], chaos: 0, calamities: [], active: {}, visited: [], destroyed: [],
-    story: { eden: false }, warnedStarship: false, pick: null, tutorial: false, activated: false,
+    story: { eden: false }, warnedStarship: false, pick: null, tutorial: false, activated: false, protostar: { hits: 0, log: 0 },
   };
 }
 
@@ -96,6 +98,10 @@ export function mergeCosmic(base: CosmicState, parsed: Partial<CosmicState> | un
     pick: Array.isArray(parsed.pick) && parsed.pick.length > 0 ? parsed.pick.filter((x) => typeof x === 'string') : null,
     tutorial: parsed.tutorial === true,
     activated: parsed.activated === true,
+    protostar: {
+      hits: Number.isFinite(parsed.protostar?.hits) ? parsed.protostar!.hits : 0,
+      log: Number.isFinite(parsed.protostar?.log) ? parsed.protostar!.log : 0,
+    },
   };
 }
 
@@ -109,8 +115,10 @@ export function planetGravity(planet: PlanetId): number {
  * 今の重力。セーブを読んだときと惑星を移ったときに syncGravity で合わせる。
  * ほかのファイルから読むだけにして、循環した import を避けるため save.ts は import しない
  */
-export const cosmic = { gravity: 1 };
+export const cosmic = { gravity: 1, offEarth: false };
 
 export function syncGravity(state: CosmicState): void {
   cosmic.gravity = planetGravity(state.planet);
+  // 地球の外では、圧縮の新しい決まり（増殖数が1を下回ったら0・衝突ごとの威力上昇 ×10）を使う
+  cosmic.offEarth = state.planet !== 'earth';
 }

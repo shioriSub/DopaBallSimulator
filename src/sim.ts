@@ -7,12 +7,13 @@
  * - 逆探知ゲージが満タンになると失敗
  */
 import {
-  BALL_R, BASE_TRACE_SECONDS, BOUNCE_HEIGHT, BOUNCE_PERIOD, COMPRESS_HIT_GAIN, COMPRESS_POWER, DDOS_OVERFLOW_CAP, FIELD_W,
-  LAYER_GAP, LAYER_TOP,
+  BALL_R, BASE_TRACE_SECONDS, BOUNCE_HEIGHT, BOUNCE_PERIOD, COMPRESS_POWER, DDOS_OVERFLOW_CAP, FIELD_H, FIELD_W,
+  LAYER_GAP, LAYER_TOP, METEOR_APEX, METEOR_DIVE_SPEED, METEOR_RISE_SEC, PROTOSTAR_SPEED_CAP, PROTOSTAR_SPEED_STEP,
+  PULSAR_BULLET_SPEED, PULSAR_INTERVAL, PULSAR_MAX_BULLETS,
 } from './config';
 import { Decimal, ZERO } from './big';
 import { makeRng } from './rng';
-import { shrinkBalls } from './upgrades';
+import { compressHitGain, shrinkBalls } from './upgrades';
 import { clearBonus, isBoss, layerCount, layerData, layerHp, QUARANTINE_LAYERS, quarantineLayerCount, STARVATION_GRACE_SEC, STARVATION_VANISH_PER_SEC, traceSeconds } from './stage';
 import type { Gimmick, MissionStage } from './missions';
 import { applyPowerExp, type Stats } from './upgrades';
@@ -74,9 +75,35 @@ export interface StepEvents {
   data: Decimal;
   /** クリアボーナス（cleared のときだけ） */
   bonus: Decimal;
+  /** 大型DLC: 隕石が当たった（0: なし、1: 跳ね返った、2: 壊して貫いた） */
+  meteor: number;
+  /** 大型DLC: パルサーが撃った（0: なし、1: 弾幕、2: レーザー） */
+  pulsar: number;
 }
 
 export type StageState = 'running' | 'cleared' | 'failed';
+
+// ---------- 大型DLC: 特殊ボール（CALAMITY の隕石・パルサー・原始星） ----------
+
+/** 隕石: ゆっくり昇り、頂点で急降下する。壊せたら跳ね返らずに次の層へ落ちていく */
+export interface MeteorBall { x: number; y: number; vx: number; dive: boolean }
+/** パルサー: 画面の上部にいて（カメラに付いてくる）、決まった間隔で弾を撃つ。t は前の発射からの秒数 */
+export interface PulsarState { x: number; y: number; t: number }
+/** 原始星: 通常のボールと同じように跳ねる */
+export interface ProtoBall { x: number; y: number; vx: number; vy: number }
+export interface Bullet { x: number; y: number; power: Decimal }
+export interface Specials {
+  meteor: MeteorBall | null;
+  pulsar: PulsarState | null;
+  proto: ProtoBall | null;
+  bullets: Bullet[];
+  /** 弾が多すぎるときに、まとめて撃つレーザー（描画のために、撃ってからの秒数を持つ） */
+  laser: { x: number; y: number; t: number } | null;
+}
+
+/** 通常のボールの一番速い速さ（移動速度 1 のとき。跳ね返った直後の上向きの速さ） */
+const BASE_V = (4 * BOUNCE_HEIGHT) / BOUNCE_PERIOD;
+const BASE_G = (8 * BOUNCE_HEIGHT) / (BOUNCE_PERIOD * BOUNCE_PERIOD);
 
 const MAX_HIT_SAMPLES = 24;
 
@@ -94,6 +121,8 @@ export class StageSim {
   shared: Decimal = ZERO;
   /** 上限を超えて威力に変換されたボールの数 */
   overflow = 0;
+  /** 大型DLC: 特殊ボール（描画にも使う） */
+  readonly specials: Specials = { meteor: null, pulsar: null, proto: null, bullets: [], laser: null };
   /** このステージで手に入れたデータ（失敗時のボーナス計算に使う） */
   stageData: Decimal = ZERO;
   state: StageState = 'running';
@@ -108,10 +137,10 @@ export class StageSim {
     this.st = d === 0 ? stats : {
       ...stats,
       compress: this.compress,
-      split: shrinkBalls(stats.splitRaw, this.compress),
+      split: shrinkBalls(stats.splitRaw, this.compress, true),
       finalPowerMult: stats.finalPowerMult * COMPRESS_POWER ** d,
-      hitGain: stats.hitGain.mul(COMPRESS_HIT_GAIN ** d),
-      hitGainAtCap: stats.hitGainAtCap.mul(COMPRESS_HIT_GAIN ** d),
+      hitGain: stats.hitGain.mul(compressHitGain() ** d),
+      hitGainAtCap: stats.hitGainAtCap.mul(compressHitGain() ** d),
     };
   }
   /** ミッションのステージなら、その設定 */
@@ -124,6 +153,8 @@ export class StageSim {
   private lossAcc = 0;
   /** 今の層を攻撃し始めてからの秒数（PrivilegeEscalation） */
   layerTime = 0;
+  /** 大型DLC: パルサーのレーザーが当たった（層を壊したら、余ったダメージを次の層に持ち越す） */
+  private laserCarry = false;
   /** Persistence の復活をもう使ったか */
   revived = false;
   /** 層1枚を壊したときのデータの倍率（QUARANTINE で層が少ないぶん増やす） */
@@ -177,6 +208,8 @@ export class StageSim {
     if (stats.startOverflowPct > 0 && stats.startBalls > this.cap) {
       this.overflow = Math.min(this.cap * DDOS_OVERFLOW_CAP, Math.floor((stats.startBalls - this.cap) * stats.startOverflowPct + 1e-9));
     }
+    // 大型DLC 群発: 上限を超えた初期ボールは、すべて過剰複製になる
+    if (COSMIC_ENABLED && stats.startOverflowAll && stats.startBalls > this.cap) this.overflow = stats.startBalls - this.cap;
     // Overclock+: 最初の層の少し上から、落ちてきた勢いのまま始まる
     const fallSpeed = (4 * BOUNCE_HEIGHT / BOUNCE_PERIOD) * stats.speed;
     for (let i = 0; i < start; i++) {
@@ -228,6 +261,16 @@ export class StageSim {
     return this.cap;
   }
 
+  /** 大型DLC 群発: 今のステージにボールを足す（上から落とす。上限を超えた分は過剰複製） */
+  addBalls(n: number): void {
+    if (!COSMIC_ENABLED || this.state !== 'running') return;
+    const room = Math.max(0, Math.min(n, this.cap - this.balls.length));
+    for (let i = 0; i < room; i++) {
+      this.balls.push({ x: FIELD_W * (0.15 + 0.7 * this.rand()), y: 60 + this.rand() * 120, vx: (this.rand() - 0.5) * 200, vy: 0 });
+    }
+    this.overflow += Math.max(0, Math.floor(n) - room);
+  }
+
   /** 今の威力にかかる倍率（アドオン・実績の % と、条件付きの % を足したもの） */
   get powerMult(): number {
     const st = this.stats;
@@ -249,8 +292,13 @@ export class StageSim {
 
   /** 今の1回あたりの威力（基本の威力 + 共有の上昇分）× 倍率 × 過剰複製の倍率（LOCKDOWN レベル5 ならさらに指数） */
   get hitPower(): Decimal {
+    return applyPowerExp(this.basePower, this.stats.damageExp);
+  }
+
+  /** 威力の指数（重力）と CALAMITY の倍率をかけた、1回あたりの威力（ENTROPY の指数をかける前） */
+  private get basePower(): Decimal {
     const base = this.shared.add(this.stats.power).mul(this.powerMult * this.overflowMult).mul(this.stats.finalPowerMult);
-    return applyPowerExp(this.postExp(applyPowerExp(base, this.stats.powerExp)), this.stats.damageExp);
+    return this.postExp(applyPowerExp(base, this.stats.powerExp));
   }
 
   /** 大型DLC: CALAMITY の威力の倍率（重力の指数のあとにかける） */
@@ -280,7 +328,7 @@ export class StageSim {
   }
 
   step(dt: number): StepEvents {
-    const ev: StepEvents = { hits: 0, crits: 0, doubleCrits: 0, hitXs: [], broken: [], cleared: false, failed: false, data: ZERO, bonus: ZERO };
+    const ev: StepEvents = { hits: 0, crits: 0, doubleCrits: 0, hitXs: [], broken: [], cleared: false, failed: false, data: ZERO, bonus: ZERO, meteor: 0, pulsar: 0 };
     if (this.state !== 'running') return ev;
     this.time += dt;
     this.layerTime += dt;
@@ -351,6 +399,7 @@ export class StageSim {
         if (this.tracePerHit > 0) this.trace += this.tracePerHit * st.traceMult;
       }
     }
+    if (COSMIC_ENABLED && layer) this.stepSpecials(dt, layer, layerMult, ev);
     // 衝突ごとのデータ（Typosquatting の決まった量は、獲得データ量の倍率をかけない）とクリティカルごとのデータ
     if (ev.hits > 0 && (st.hitDataPct > 0 || st.hitDataFlat > 0)) {
       const per = (st.hitDataPct > 0 ? layerData(this.hpDepth).mul(st.hitDataPct * this.dataMult) : ZERO).add(st.hitDataFlat);
@@ -371,7 +420,10 @@ export class StageSim {
       this.layerTime = 0;
       const next = this.layers[this.cur];
       // 負になってもよい（次のステップでその層も壊れ、さらに余りを持ち越す）
-      if (next && st.overkill && excess.gt(0)) next.hp = next.hp.sub(excess);
+      const carry = !!st.overkill || this.laserCarry;
+      if (next && carry && excess.gt(0)) next.hp = next.hp.sub(excess);
+      // レーザーの余りは、次の層も壊れるあいだ続けて持ち越す
+      this.laserCarry = this.laserCarry && !!next && next.hp.lte(0);
       if (this.cur >= this.layers.length) {
         this.state = 'cleared';
         ev.cleared = true;
@@ -384,6 +436,8 @@ export class StageSim {
         ev.bonus = this.gravityData(base.mul(this.dataMult * bonusMult));
         ev.data = ev.data.add(ev.bonus);
       }
+    } else if (this.laserCarry) {
+      this.laserCarry = false;
     }
 
     if (this.state === 'running' && this.gimmick) this.applyGimmick(dt);
@@ -422,6 +476,134 @@ export class StageSim {
       this.stageData = this.stageData.add(extra);
     }
     return ev;
+  }
+
+  /**
+   * 大型DLC: 特殊ボールを動かして、今の層に当てる。
+   * 特殊ボールの衝突も「衝突」として数える（衝突ごとのデータ・HONEYPOT など）が、衝突ごとの威力上昇は起きず、増殖もしない。
+   * 威力は「通常のボールの威力 × 今フィールドにあるボールの数」が基本（ボールの数が多いほど、特殊ボールも強い）
+   */
+  private stepSpecials(dt: number, layer: Layer, layerMult: number, ev: StepEvents): void {
+    // 公開版では中身ごと消す
+    if (!COSMIC_ENABLED) return;
+    const st = this.stats;
+    const sp = this.specials;
+    const rand = this.rand;
+    const balls = Math.max(1, this.balls.length);
+    const s = st.speed;
+    // 当てる: 威力 × 層の倍率 × クリティカル（mode: 'always' は確定、'normal' はふつうの確率、'none' は出ない）
+    const hit = (power: Decimal, x: number, mode: 'always' | 'normal' | 'none') => {
+      let k = layerMult;
+      const halfHp = layer.hp.lt(layer.max.div(2));
+      const chance = mode === 'always' ? 1 : mode === 'normal' ? st.critChance + (halfHp ? st.halfHpCrit : 0) : 0;
+      if (chance > 0 && (chance >= 1 || rand() < chance)) {
+        const cm = halfHp ? st.halfHpCritMult : st.critMult;
+        k *= cm;
+        if (rand() < st.doubleCrit + (halfHp ? st.halfHpDoubleCrit : 0)) {
+          k *= cm;
+          ev.doubleCrits++;
+        }
+        ev.crits++;
+      }
+      layer.hp = layer.hp.sub(applyPowerExp(power.mul(k), st.damageExp));
+      ev.hits++;
+      if (ev.hitXs.length < MAX_HIT_SAMPLES) ev.hitXs.push(x);
+      if (this.tracePerHit > 0) this.trace += this.tracePerHit * st.traceMult;
+    };
+    const base = () => this.basePower.mul(balls);
+
+    // 隕石
+    if (!st.meteorMult) sp.meteor = null;
+    else {
+      const m = sp.meteor ??= { x: FIELD_W * (0.2 + 0.6 * rand()), y: layer.y - METEOR_APEX, vx: 0, dive: false };
+      const dive = BASE_V * s * METEOR_DIVE_SPEED;
+      if (m.dive) {
+        m.y += dive * dt;
+        if (m.y + BALL_R * 3 >= layer.y && layer.hp.gt(0)) {
+          hit(base().mul(st.meteorMult), m.x, 'always');
+          ev.meteor = Math.max(ev.meteor, layer.hp.gt(0) ? 1 : 2);
+          // 壊せたら、そのまま次の層へ落ちていく。壊せなかったら跳ね返る
+          if (layer.hp.gt(0)) {
+            m.dive = false;
+            m.y = layer.y - BALL_R * 3;
+            m.vx = (FIELD_W * (0.15 + 0.7 * rand()) - m.x) / METEOR_RISE_SEC;
+          }
+        }
+      } else {
+        m.y -= (METEOR_APEX / METEOR_RISE_SEC) * Math.max(0.5, s) * dt;
+        m.x = clamp(m.x + m.vx * dt, BALL_R * 3, FIELD_W - BALL_R * 3);
+        if (m.y <= layer.y - METEOR_APEX) m.dive = true;
+      }
+    }
+
+    // パルサー（発射の間隔は、どこでも常に同じ）
+    if (!st.pulsarMult) {
+      sp.pulsar = null;
+      sp.bullets.length = 0;
+    } else {
+      const camTop = Math.max(0, layer.y - FIELD_H * 0.62);
+      const p = sp.pulsar ??= { x: FIELD_W / 2, y: camTop + 70, t: 0 };
+      p.y = camTop + 70;
+      p.t += dt;
+      if (p.t >= PULSAR_INTERVAL) {
+        p.t -= PULSAR_INTERVAL;
+        // 弾の数は、圧縮する前の増殖数。多すぎるときは、1本のレーザーにまとめる（上限を超えた分は威力に変える）
+        const count = Math.max(1, Math.round(st.splitRaw));
+        const per = base().mul(st.pulsarMult);
+        ev.pulsar = count > PULSAR_MAX_BULLETS ? 2 : 1;
+        if (count > PULSAR_MAX_BULLETS) {
+          hit(per.mul(count), p.x, 'none');
+          sp.laser = { x: p.x, y: p.y, t: 0 };
+          // レーザーで層を壊したときは、余ったダメージを次の層に持ち越す
+          this.laserCarry = true;
+        } else {
+          for (let i = 0; i < count; i++) {
+            sp.bullets.push({ x: FIELD_W * (0.06 + 0.88 * rand()), y: p.y - rand() * 40, power: per });
+          }
+        }
+      }
+      // 弾は下へ飛び、今の層に当たる（途中で層が壊れたら、残りは次の層へ）
+      for (let i = sp.bullets.length - 1; i >= 0; i--) {
+        const b = sp.bullets[i];
+        b.y += PULSAR_BULLET_SPEED * dt;
+        if (b.y >= layer.y && layer.hp.gt(0)) {
+          hit(b.power, b.x, 'none');
+          sp.bullets[i] = sp.bullets[sp.bullets.length - 1];
+          sp.bullets.pop();
+        }
+      }
+    }
+    if (sp.laser) {
+      sp.laser.t += dt;
+      if (sp.laser.t > 0.4) sp.laser = null;
+    }
+
+    // 原始星（当たるたびに速く・強くなる。育ち具合はステージをまたいで残す）
+    const grow = st.protostar;
+    if (!grow) sp.proto = null;
+    else {
+      const b = sp.proto ??= { x: FIELD_W * (0.2 + 0.6 * rand()), y: layer.y - 200, vx: (rand() - 0.5) * 200, vy: 0 };
+      const f = 1 + PROTOSTAR_SPEED_STEP * grow.hits;
+      const ps = s * Math.min(f, PROTOSTAR_SPEED_CAP);
+      const v = BASE_V * ps;
+      b.vy += BASE_G * ps * ps * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      if (b.x < BALL_R * 2) { b.x = BALL_R * 2; b.vx = Math.abs(b.vx); }
+      else if (b.x > FIELD_W - BALL_R * 2) { b.x = FIELD_W - BALL_R * 2; b.vx = -Math.abs(b.vx); }
+      // 層が壊れて次の層まで遠いときは、落ちる速さをふつうの跳ね返りまでにとどめる
+      if (b.vy > v * 1.2) b.vy = v * 1.2;
+      if (b.vy > 0 && b.y + BALL_R * 2 >= layer.y && layer.hp.gt(0)) {
+        b.y = layer.y - BALL_R * 2;
+        b.vy = -v * (0.9 + 0.2 * rand());
+        b.vx = clamp(b.vx + (rand() - 0.5) * 70 * ps, -150 * ps, 150 * ps);
+        // 速さの上限を超えた分は、威力に変える
+        const over = f > PROTOSTAR_SPEED_CAP ? f / PROTOSTAR_SPEED_CAP : 1;
+        hit(base().mul(Decimal.pow(10, grow.log)).mul(over), b.x, 'normal');
+        grow.hits++;
+        grow.log += Math.log10(1 + st.protoX);
+      }
+    }
   }
 
   /** 重力（DLC）: 手に入るデータに指数をかける（1回分ずつ。重力がなければそのまま） */

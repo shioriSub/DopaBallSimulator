@@ -12,6 +12,7 @@ import { emptyMods, type Mods } from './mods';
 import { pfx } from './pfx';
 import { cosmic } from './cosmic';
 import { COSMIC_ENABLED } from './features';
+import { COMPRESS_HIT_GAIN, COMPRESS_HIT_GAIN_COSMIC } from './config';
 
 export type UpgradeId = 'power' | 'split' | 'startBalls' | 'speed' | 'dataGain' | 'trace' | 'hitGain';
 
@@ -204,6 +205,12 @@ export function isMaxed(def: UpgradeDef, level: number): boolean {
 }
 
 /** 強化・アドオン・実績の効果をすべて合わせた、ステージで使う能力値 */
+/** 原始星の育ち具合（当たった回数と、威力の倍率の log10） */
+export interface ProtoGrowth {
+  hits: number;
+  log: number;
+}
+
 export interface Stats {
   /** 強化によるボール威力（% をかける前） */
   power: number;
@@ -221,8 +228,18 @@ export interface Stats {
   dataExp: number;
   /** 威力の指数（重力）をかけたあとにかける倍率（DLC の CALAMITY。重力に削られない） */
   postExpPower: Decimal;
+  /** 大型DLC 群発: 上限を超えた初期ボールを、すべて過剰複製にする */
+  startOverflowAll: boolean;
   /** 過剰複製の威力の倍率にかける倍率（DLC の核分裂） */
   overflowX: number;
+  /** DLC の特殊ボール。隕石の威力の倍率（null なら出さない） */
+  meteorMult: Decimal | null;
+  /** パルサーの弾1つの威力の倍率（null なら出さない） */
+  pulsarMult: Decimal | null;
+  /** 原始星の育ち具合（null なら出さない。ステージをまたいで残すので、セーブの中のものをそのまま渡す） */
+  protostar: ProtoGrowth | null;
+  /** 原始星が当たるたびの威力 ×(1 + protoX) */
+  protoX: number;
   /** 条件付きの威力 +%（ボス戦、ゲージ30%未満、ゲージ75%超） */
   bossPowerPct: number;
   /** ボス戦と通常ミッションでの威力 +%（Rootkit） */
@@ -351,9 +368,25 @@ export function checksumOk(levels: Levels): boolean {
   return pfx.checksumMod <= 0 || totalLevel(levels) % pfx.checksumMod === 0;
 }
 
-/** 圧縮機能: 1段階ごとにボールの数を10分の1にする（端数は切り上げ、最低1個） */
-export function shrinkBalls(n: number, compress: number): number {
-  return compress > 0 ? Math.max(1, Math.ceil(n * Math.pow(0.1, compress) - 1e-9)) : n;
+/** 大型DLC: 地球の外では、圧縮の新しい決まりを使う */
+export function compressOffEarth(): boolean {
+  return COSMIC_ENABLED && cosmic.offEarth;
+}
+
+/** 圧縮1段階ごとの、衝突ごとの威力上昇の倍率 */
+export function compressHitGain(): number {
+  return compressOffEarth() ? COMPRESS_HIT_GAIN_COSMIC : COMPRESS_HIT_GAIN;
+}
+
+/**
+ * 圧縮機能: 1段階ごとにボールの数を10分の1にする（端数は切り上げ、最低1個）。
+ * 地球の外の増殖数（split）は、1を下回ったら0にする（最低1個の得をなくすため）
+ */
+export function shrinkBalls(n: number, compress: number, split = false): number {
+  if (compress <= 0) return n;
+  const v = n * Math.pow(0.1, compress);
+  if (split && compressOffEarth() && v < 1 - 1e-9) return 0;
+  return Math.max(1, Math.ceil(v - 1e-9));
 }
 
 export function buildStats(
@@ -415,7 +448,7 @@ export function buildStats(
     overflowHitGain: mods.overflowHitGain > 0,
     maxDepth,
     startSharedHits: mods.startSharedHits,
-    split: shrink(splitRaw),
+    split: shrinkBalls(splitRaw, px.compress, true),
     splitRaw,
     replicatorPct: mods.replicatorPct,
     startBalls: shrink(Math.max(1, Math.round(v('startBalls') * (1 + mods.startBallsPct) * px.startBalls * px.balls + px.startBallsAdd))),
@@ -429,7 +462,12 @@ export function buildStats(
     traceMult: v('trace') * Math.max(MIN_TRACE_MULT, 1 - mods.traceRedPct + mods.tracePenaltyPct) * px.trace,
     hitGain: finishHitGain(mods.hitGainPct),
     postExpPower: ONE,
+    startOverflowAll: false,
     overflowX: 1,
+    meteorMult: null,
+    pulsarMult: null,
+    protostar: null,
+    protoX: 0,
     dropRate: BASE_DROP_RATE + mods.dropPt,
     breakHeal: mods.breakHeal,
     hitDataPct: mods.hitDataPct,

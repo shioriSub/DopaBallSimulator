@@ -8,6 +8,7 @@ import type { SaveData } from './save';
 import { ADDONS } from './addons';
 import { UPGRADES } from './upgrades';
 import { tr } from './i18n';
+import { COSMIC_ENABLED } from './features';
 
 export interface AchievementDef {
   id: string;
@@ -27,6 +28,12 @@ export interface RowDef {
   rewardText: string;
 }
 
+/** 大型DLC の実績が始まる行（0 から数える。画面では17行目） */
+export const DLC_FIRST_ROW = 16;
+/** 実績 BREAK INFINITY: ボールの威力 1.8e308 と、報酬（DOPA RUSH 中の獲得データ量の倍率） */
+export const BREAK_INFINITY = 'break_infinity';
+const BREAK_INFINITY_LOG = Math.log10(1.8) + 308;
+export const BREAK_INFINITY_DATA = 10;
 /** 実績 MASTER KEY: 1回のプレステージでもらうキー（100T） */
 export const MASTER_KEY_KEYS = 1e14;
 /** 実績 CONTAINMENT BREACH: QUARANTINE 中に1つのステージで出す過剰複製の数（2K） */
@@ -73,6 +80,14 @@ const bestMin = (s: SaveData) => Math.min(...SM_IDS.map((id) => best(s, id)));
 export const SUPER_DEPTH = 160;
 /** MILLENNIUM: クリアする深度（2026-12-11 に「到達」から変更） */
 export const MILLENNIUM_DEPTH = 1000;
+/** MILLENNIUM: 深度1つごとに、ボール威力 ×これ（2026-12-17 に ×1,000 から変更） */
+export const MILLENNIUM_POWER_PER_DEPTH = 1.02;
+/** THE END: ボール威力 ×これ（2026-12-17 に ×1,000,000 → 深度1つごとに ×1.03 → ×100 に変更） */
+export const THE_END_POWER = 100;
+/** HEAT DEATH: 深度1つごとに、衝突ごとの威力上昇 ×これ（2026-12-17 に ×1,000 から変更） */
+export const HEAT_DEATH_PER_DEPTH = 1.02;
+/** OVERPRODUCTION: 深度1つごとに、獲得データ量 ×これ（2026-12-17 に ×1,000 から変更） */
+export const OVERPRODUCTION_PER_DEPTH = 1.02;
 /** TRICENTENNIAL: この深度をクリアする（2026-12-12 に500から変更） */
 export const TRICENTENNIAL_DEPTH = 300;
 /** MANUAL OVERRIDE で、シンギュラリティミッションを記録の何深度手前から始めるか */
@@ -427,16 +442,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   // 16行目: 最終局面（そろえるとアポカリプス）
   // 2026-12-10 に条件を変更（id はセーブに残るのでそのまま。達成済みのセーブはそのまま）
   {
-    id: 'absolute_zero', row: 15, name: 'MILLENNIUM', desc: tr('深度{0}をクリアする', MILLENNIUM_DEPTH), reward: {}, rewardText: tr('ボール威力 ×1,000'),
+    id: 'absolute_zero', row: 15, name: 'MILLENNIUM', desc: tr('深度{0}をクリアする', MILLENNIUM_DEPTH), reward: {}, rewardText: tr('深度1つごとに、ボール威力 ×{0}', MILLENNIUM_POWER_PER_DEPTH),
     check: (s) => s.maxDepth > MILLENNIUM_DEPTH, progress: (s) => [Math.min(MILLENNIUM_DEPTH, s.maxDepth - 1), MILLENNIUM_DEPTH],
   },
   {
     // ボールの威力は、すべての倍率と指数をかけたあとの値（画面上部の「威力」と同じ）
-    id: 'solitude', row: 15, name: 'HEAT DEATH', desc: tr('シンギュラリティミッション ENTROPY 中に、ボールの威力を 1e35 にする'), reward: {}, rewardText: tr('衝突ごとの威力上昇 ×1,000'),
+    id: 'solitude', row: 15, name: 'HEAT DEATH', desc: tr('シンギュラリティミッション ENTROPY 中に、ボールの威力を 1e35 にする'), reward: {}, rewardText: tr('深度1つごとに、衝突ごとの威力上昇 ×{0}', HEAT_DEATH_PER_DEPTH),
     check: (s) => s.stats.entropyPowerLog >= HEAT_DEATH_LOG,
   },
   {
-    id: 'gridlock', row: 15, name: 'OVERPRODUCTION', desc: tr('1つのステージで過剰複製を{0}個出す', formatCount(OVERPRODUCTION)), reward: {}, rewardText: tr('獲得データ量 ×1,000'),
+    id: 'gridlock', row: 15, name: 'OVERPRODUCTION', desc: tr('1つのステージで過剰複製を{0}個出す', formatCount(OVERPRODUCTION)), reward: {}, rewardText: tr('深度1つごとに、獲得データ量 ×{0}', OVERPRODUCTION_PER_DEPTH),
     check: (s) => s.stats.maxOverflow >= OVERPRODUCTION, progress: (s) => [Math.min(OVERPRODUCTION, s.stats.maxOverflow), OVERPRODUCTION],
   },
   {
@@ -445,11 +460,24 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     check: (s) => equippedZeroDayPlus(s) >= ZERO_DAY_PLUS_COUNT, progress: (s) => [equippedZeroDayPlus(s), ZERO_DAY_PLUS_COUNT],
   },
   {
-    id: 'the_end', row: 15, name: 'THE END', desc: tr('ほかのすべての実績を集める'), reward: {}, rewardText: tr('ボール威力 ×1,000,000'),
-    check: (s) => ACHIEVEMENTS.every((a) => a.id === 'the_end' || s.achievements.includes(a.id)),
-    progress: (s) => [ACHIEVEMENTS.filter((a) => a.id !== 'the_end' && s.achievements.includes(a.id)).length, ACHIEVEMENTS.length - 1],
+    id: 'the_end', row: 15, name: 'THE END', desc: tr('ほかのすべての実績を集める'), reward: {}, rewardText: tr('ボール威力 ×{0}', THE_END_POWER),
+    check: (s) => mainAchievements().every((a) => a.id === 'the_end' || s.achievements.includes(a.id)),
+    progress: (s) => [mainAchievements().filter((a) => a.id !== 'the_end' && s.achievements.includes(a.id)).length, mainAchievements().length - 1],
   },
+  // ---------- 17行目から: 大型DLC「COSMIC BREACH」（アポカリプスのあと、DLC を持っている人にだけ出す） ----------
+  ...(!COSMIC_ENABLED ? [] : [
+    {
+      id: BREAK_INFINITY, row: DLC_FIRST_ROW, name: 'BREAK INFINITY', desc: tr('ボールの威力を 1.8e308 にする'), reward: {},
+      rewardText: tr('DOPA RUSH 中は、獲得データ量 ×{0}', BREAK_INFINITY_DATA),
+      check: (s: SaveData) => s.stats.maxPowerLog >= BREAK_INFINITY_LOG,
+    },
+  ]),
 ];
+
+/** 本編の実績（THE END の「ほかのすべて」は、DLC の実績を数えない） */
+function mainAchievements(): AchievementDef[] {
+  return ACHIEVEMENTS.filter((a) => a.row < DLC_FIRST_ROW);
+}
 
 export const ROWS: RowDef[] = [
   { row: 0, rewardText: tr('アドオンの機能を解放') },
@@ -468,6 +496,8 @@ export const ROWS: RowDef[] = [
   { row: 13, rewardText: tr('シンギュラリティミッションの効果 ×2') },
   { row: 14, rewardText: tr('アドオンのインベントリ +10個') },
   { row: 15, rewardText: tr('アポカリプスを解放') },
+  // 17行目のほかの実績と、そろえたときの報酬は、まだ決まっていない
+  ...(!COSMIC_ENABLED ? [] : [{ row: DLC_FIRST_ROW, rewardText: tr('このあとの進行で決まります') }]),
 ];
 
 export function rowDone(s: SaveData, row: number): boolean {

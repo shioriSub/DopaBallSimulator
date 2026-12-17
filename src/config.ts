@@ -28,6 +28,8 @@ export const BASE_TRACE_SECONDS = 30;
 export const COMPRESS_BALLS = 0.1;
 export const COMPRESS_POWER = 30;
 export const COMPRESS_HIT_GAIN = 300;
+/** 大型DLC: 地球の外での、圧縮1段階ごとの衝突ごとの威力上昇（2026-12-17 に決定。地球は限定公開のプレイヤーが遊び終わってから調整する） */
+export const COMPRESS_HIT_GAIN_COSMIC = 10;
 
 /** 画面上のボール数の上限（PC・スマホ共通。攻略上の差をなくすため）。超えた分は「過剰複製」として威力に変換する */
 export const BALL_CAP = 500;
@@ -53,3 +55,21 @@ export const CHAOS_PER_MIN = 1;
 export const EDEN_CHAOS_RATE = 1.5;
 /** CALAMITY の倍率が伸びる深度の間隔（「深度100ごとに、さらに ×M」） */
 export const CALAMITY_DEPTH_STEP = 100;
+
+// 特殊ボール（CALAMITY の隕石・パルサー・原始星。数値は GAME_DESIGN.md 13.9 の 💡 初案）
+/** 隕石: 上昇にかける秒数と、急降下の速さ（通常のボールの移動速度に対する割合。80% まで） */
+export const METEOR_RISE_SEC = 2.3;
+export const METEOR_DIVE_SPEED = 0.8;
+/** 隕石が昇る高さ（今の層からの距離） */
+export const METEOR_APEX = 300;
+/** パルサー: 発射の間隔（秒。時間を参照する効果には含めない）・予告の長さ・弾の速さ・描く弾の数の上限（超えたらレーザー1本にまとめる） */
+export const PULSAR_INTERVAL = 5;
+export const PULSAR_WARN_SEC = 0.9;
+export const PULSAR_BULLET_SPEED = 700;
+export const PULSAR_MAX_BULLETS = 60;
+/** 原始星: 当たるたびに上がる移動速度（基礎に対して足し算）と、その上限（超えた分は威力に変える） */
+export const PROTOSTAR_SPEED_STEP = 0.05;
+export const PROTOSTAR_SPEED_CAP = 20;
+/** 原始星: 当たるたびの威力 ×(1 + X)。熱異常の発動中は X が大きくなる */
+export const PROTOSTAR_X = 0.01;
+export const PROTOSTAR_X_THERMAL = 0.015;

@@ -104,12 +104,9 @@ export class MissionPanel {
       }).join('');
     }
 
-    const banner = active
-      ? `<div class="ms-banner">${tr('挑戦中:')} <b>${tr('{0} レベル{1}', MISSIONS.find((m) => m.id === active.id)!.name, active.diff)}</b>
-          <button class="mini-btn danger" data-act="abort">${tr('中断して戻る')}</button></div>`
-      : '';
+    // 挑戦中のミッションは、上に帯を出さない（出ると画面全体が一段下がって、がたつくため）。中断はその行のボタンで行う
     this.root.innerHTML = `<div class="panel-head"><h3>${tr('ミッション')}<span>MISSION</span></h3></div>
-      ${banner}<div class="sub-tabs">${subs}</div>${body}`;
+      <div class="sub-tabs">${subs}</div>${body}`;
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-sub]').forEach((b) => b.addEventListener('click', () => {
       this.sub = b.dataset.sub as SubTab;

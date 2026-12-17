@@ -1,9 +1,9 @@
 /**
  * 画面の文字やメニュー（HTML 部分）。
  */
-import { ACHIEVEMENTS, ROWS, rowDone } from './achievements';
+import { ACHIEVEMENTS, DLC_FIRST_ROW, ROWS, rowDone } from './achievements';
 import { BASE_DROP_RATE, BASE_PERKS, perks } from './addons';
-import { BASE_TRACE_SECONDS } from './config';
+import { BASE_TRACE_SECONDS, COMPRESS_HIT_GAIN_COSMIC, COMPRESS_POWER } from './config';
 import { Decimal } from './big';
 import { formatBytes, formatNum } from './format';
 import { getLang, LANGS, tr, type Lang } from './i18n';
@@ -28,7 +28,7 @@ import { MissionPanel, type MissionHandlers } from './ui-missions';
 import { clearedLevels, MISSION_BY_ID } from './missions';
 import {
   displayLevel, isLocked, totalLevel, isMaxed, quote, UPGRADE_BY_ID, UPGRADES, type BuyMode, type UpgradeDef, type UpgradeId,
-  applyPowerExp, heldDataHitGain,
+  applyPowerExp, heldDataHitGain, compressOffEarth,
 } from './upgrades';
 
 export interface UiHandlers extends MissionHandlers, PrestigeHandlers, SingularityHandlers, ApocalypseHandlers {
@@ -99,6 +99,10 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 export class Ui {
   private tab: TabId = 'upgrade';
+  /** 今開いているタブ */
+  get currentTab(): TabId {
+    return this.tab;
+  }
   private mode: BuyMode = 1;
   private rows: UpgradeRow[] = [];
   /** CHECKSUM の間だけ出す、強化の合計レベルの表示 */
@@ -362,13 +366,20 @@ export class Ui {
       add(tr('強化の自動購入'), tr('買える中で一番安い強化から、自動で買います'), () => p.autoBuy, (v) => (p.autoBuy = v));
     }
     if (pmCleared(this.save, 'narrow')) {
-      add(tr('圧縮'), tr('初期ボール数と増殖数が10分の1になる代わりに、ボール威力 ×30・衝突ごとの威力上昇 ×300（次のステージから）'), () => p.compress, (v) => (p.compress = v));
+      // 大型DLC: 地球の外では、増殖数が1を下回ると0になり、衝突ごとの威力上昇は ×10
+      const off = COSMIC_ENABLED && compressOffEarth();
+      add(tr('圧縮'), off
+        ? tr('初期ボール数と増殖数が10分の1になる代わりに、ボール威力 ×{0}・衝突ごとの威力上昇 ×{1}（次のステージから）。増殖数は1を下回ると0になる', COMPRESS_POWER, COMPRESS_HIT_GAIN_COSMIC)
+        : tr('初期ボール数と増殖数が10分の1になる代わりに、ボール威力 ×30・衝突ごとの威力上昇 ×300（次のステージから）'), () => p.compress, (v) => (p.compress = v));
       // SECOND SINGULARITY: 圧縮の段階を選べる
       if (hasAch(this.save, ACH.secondSingularity)) {
         const row = document.createElement('div');
         row.className = 'option upg-switch';
         const btns = Array.from({ length: COMPRESS_MAX_LEVEL }, (_, i) => `<button class="mini-btn${p.compressLevel === i + 1 ? ' on' : ''}" data-clv="${i + 1}">${i + 1}</button>`).join('');
-        row.innerHTML = `<div>${tr('圧縮の段階')}<small>${tr('1段階ごとに、初期ボール数・増殖数がさらに10分の1、ボール威力 ×30・衝突ごとの威力上昇 ×300')}</small></div><div class="clv">${btns}</div>`;
+        const lvText = COSMIC_ENABLED && compressOffEarth()
+          ? tr('1段階ごとに、初期ボール数・増殖数がさらに10分の1、ボール威力 ×{0}・衝突ごとの威力上昇 ×{1}', COMPRESS_POWER, COMPRESS_HIT_GAIN_COSMIC)
+          : tr('1段階ごとに、初期ボール数・増殖数がさらに10分の1、ボール威力 ×30・衝突ごとの威力上昇 ×300');
+        row.innerHTML = `<div>${tr('圧縮の段階')}<small>${lvText}</small></div><div class="clv">${btns}</div>`;
         row.querySelectorAll<HTMLButtonElement>('[data-clv]').forEach((b) => b.addEventListener('click', () => {
           p.compressLevel = Number(b.dataset.clv);
           row.querySelectorAll('[data-clv]').forEach((x) => x.classList.toggle('on', x === b));
@@ -422,7 +433,8 @@ export class Ui {
 
   private renderAchievements(): void {
     const s = this.save;
-    const rows = ROWS.map((r) => {
+    // 17行目から（大型DLC）は、アポカリプスのあとにだけ出す
+    const rows = ROWS.filter((r) => r.row < DLC_FIRST_ROW || s.sing.apocalypse).map((r) => {
       const list = ACHIEVEMENTS.filter((a) => a.row === r.row);
       const done = list.filter((a) => s.achievements.includes(a.id)).length;
       const cards = list.map((a) => {

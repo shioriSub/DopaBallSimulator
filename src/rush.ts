@@ -43,10 +43,12 @@ export function rushUnlocked(save: SaveData): boolean {
   return rowDone(save, 1);
 }
 
-/** ラッシュ中の能力値 */
-export function applyRush(st: Stats): Stats {
+/** ラッシュ中の能力値（dataMult: 獲得データ量にかける倍率。大型DLC の実績 BREAK INFINITY） */
+export function applyRush(st: Stats, dataMult = 1): Stats {
   return {
     ...st,
+    // 大型DLC: 実績 BREAK INFINITY の報酬（ラッシュ中の獲得データ量）
+    dataMult: st.dataMult * dataMult,
     finalPowerMult: st.finalPowerMult * RUSH_POWER,
     speed: st.speed * RUSH_SPEED,
     traceMult: 0,

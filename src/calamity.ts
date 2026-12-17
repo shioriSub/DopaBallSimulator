@@ -9,7 +9,9 @@
  * 使うところは、必ず `if (COSMIC_ENABLED)` の中に置く。
  */
 import { Decimal } from './big';
-import { CALAMITY_DEPTH_STEP, CHAOS_PER_MIN, EDEN_CHAOS_RATE } from './config';
+import {
+  CALAMITY_DEPTH_STEP, CHAOS_PER_MIN, EDEN_CHAOS_RATE, PROTOSTAR_X, PROTOSTAR_X_THERMAL,
+} from './config';
 import { COSMIC_ENABLED } from './features';
 import { tr } from './i18n';
 import { chaosMax } from './travel';
@@ -37,16 +39,16 @@ export const CALAMITIES: readonly CalamityDef[] = !COSMIC_ENABLED ? [] : [
   { id: 'geomagnetic', time: 120, cost: 12, color: '#7dd3ff', ready: false },
   { id: 'fission', time: 300, cost: 9, color: '#9fff6b', ready: true },
   { id: 'chain', time: 120, cost: 12, color: '#c6ff6b', ready: false },
-  { id: 'swarm', time: 300, cost: 12, color: '#e8ff9a', ready: false },
+  { id: 'swarm', time: 300, cost: 9, color: '#e8ff9a', ready: true },
   { id: 'thermal', time: 180, cost: 9, color: '#ff5a2e', ready: true },
   { id: 'criticality', time: 300, cost: 9, color: '#ff4fa3', ready: false },
   { id: 'meteorShower', time: 300, cost: 9, color: '#7affd4', ready: false },
   { id: 'gamma', time: 30, cost: 9, color: '#b6ff3f', ready: false },
   { id: 'flood', time: 0, cost: 12, color: '#3fc8ff', ready: false },
   { id: 'eclipse', time: 0, cost: 12, color: '#c58bff', ready: false },
-  { id: 'meteor', time: 300, cost: 9, color: '#ff8f3f', ready: false },
-  { id: 'pulsar', time: 300, cost: 9, color: '#8fb8ff', ready: false },
-  { id: 'protostar', time: 300, cost: 9, color: '#ffd166', ready: false },
+  { id: 'meteor', time: 300, cost: 9, color: '#ff8f3f', ready: true },
+  { id: 'pulsar', time: 300, cost: 9, color: '#8fb8ff', ready: true },
+  { id: 'protostar', time: 300, cost: 9, color: '#ffd166', ready: true },
   { id: 'timeLeap', time: 0, cost: 12, color: '#d4f6ff', ready: false },
   { id: 'golden', time: 120, cost: 15, color: '#ffe066', ready: false },
   { id: 'collapse', time: 120, cost: 15, color: '#a78bff', ready: false },
@@ -88,8 +90,18 @@ export function depthMult(base: number, step: number, depth: number): Decimal {
 const SOLAR = { base: 1e3, step: 10 };
 const FISSION_SPLIT = 10;
 const FISSION_OVERFLOW = { base: 1e2, step: 10 };
+/** 群発: 初期ボール数の倍率（上限を超えた分は過剰複製） */
+const SWARM = { base: 1e3, step: 10 };
 const THERMAL_SPEED = 3;
 const THERMAL_HIT_GAIN = { base: 1e2, step: 10 };
+/** 隕石・パルサーの倍率（説明文には書かず、辞典に書く） */
+export const METEOR = { base: 1e3, step: 10 };
+export const PULSAR = { base: 10, step: 10 };
+
+/** 群発の今の倍率 */
+function swarmMult(depth: number): number {
+  return depthMult(SWARM.base, SWARM.step, depth).toNumber();
+}
 
 /** 効果の説明（今の深度での倍率も添える） */
 export function calamityDesc(id: CalamityId, depth: number): string {
@@ -99,8 +111,16 @@ export function calamityDesc(id: CalamityId, depth: number): string {
       return `${tr('ボール威力 ×{0}。深度100ごとに、さらに ×{1}', fmt(SOLAR.base), SOLAR.step)}<br><small>${now(SOLAR)}</small>`;
     case 'fission':
       return `${tr('ボールの増殖数 ×{0}。過剰複製の威力の倍率 ×{1}、深度100ごとに、さらに ×{2}', FISSION_SPLIT, fmt(FISSION_OVERFLOW.base), FISSION_OVERFLOW.step)}<br><small>${now(FISSION_OVERFLOW)}</small>`;
+    case 'swarm':
+      return `${tr('初期ボール数 ×{0}、深度100ごとに、さらに ×{1}。上限を超えた分は過剰複製になる。発動したときは、今のステージにもすぐボールが増える', fmt(SWARM.base), SWARM.step)}<br><small>${now(SWARM)}</small>`;
     case 'thermal':
       return `${tr('移動速度 ×{0}。衝突ごとの威力上昇 ×{1}、深度100ごとに、さらに ×{2}', THERMAL_SPEED, fmt(THERMAL_HIT_GAIN.base), THERMAL_HIT_GAIN.step)}<br><small>${now(THERMAL_HIT_GAIN)}</small>`;
+    case 'meteor':
+      return tr('ゆっくり昇っては急降下する隕石を呼ぶ。威力がとても高く、必ずクリティカルになる。壊した層を貫いて、次の層へ落ちていく');
+    case 'pulsar':
+      return tr('画面の上から弾を撃つパルサーを呼ぶ。増殖数が多いほど、弾が増える。弾が多いときは1本のレーザーにまとまり、層を壊したときに余ったダメージを次の層に持ち越す');
+    case 'protostar':
+      return tr('当たるたびに速く強くなる原始星を呼ぶ。育った強さは、効果時間が続くあいだ残る');
     default:
       return tr('準備中です');
   }
@@ -116,13 +136,24 @@ function fmt(d: Decimal | number): string {
 export function applyCalamity(st: Stats, save: SaveData, depth: number): Stats {
   if (!COSMIC_ENABLED) return st;
   const on = (id: CalamityId) => (save.cosmic.active[id] ?? 0) > 0;
-  if (!on('solar') && !on('fission') && !on('thermal')) return st;
+  if (!(['solar', 'fission', 'swarm', 'thermal', 'meteor', 'pulsar', 'protostar'] as const).some(on)) return st;
   const out = { ...st };
+  // 特殊ボール（倍率は重力の指数のあとにかける。sim.ts）
+  if (on('meteor')) out.meteorMult = depthMult(METEOR.base, METEOR.step, depth);
+  if (on('pulsar')) out.pulsarMult = depthMult(PULSAR.base, PULSAR.step, depth);
+  if (on('protostar')) {
+    out.protostar = save.cosmic.protostar;
+    out.protoX = on('thermal') ? PROTOSTAR_X_THERMAL : PROTOSTAR_X;
+  }
   if (on('solar')) out.postExpPower = st.postExpPower.mul(depthMult(SOLAR.base, SOLAR.step, depth));
   if (on('fission')) {
     out.split = st.split * FISSION_SPLIT;
     out.splitRaw = st.splitRaw * FISSION_SPLIT;
     out.overflowX = st.overflowX * depthMult(FISSION_OVERFLOW.base, FISSION_OVERFLOW.step, depth).toNumber();
+  }
+  if (on('swarm')) {
+    out.startBalls = Math.round(st.startBalls * swarmMult(depth));
+    out.startOverflowAll = true;
   }
   if (on('thermal')) {
     const m = depthMult(THERMAL_HIT_GAIN.base, THERMAL_HIT_GAIN.step, depth);
@@ -176,6 +207,8 @@ export function tickCalamity(save: SaveData, dt: number): CalamityId[] {
     if (c.active[id] <= 0) {
       delete c.active[id];
       ended.push(id);
+      // 原始星の育った強さは、効果が切れたらなくなる
+      if (id === 'protostar') c.protostar = { hits: 0, log: 0 };
     }
   }
   return ended;
@@ -185,7 +218,7 @@ export function tickCalamity(save: SaveData, dt: number): CalamityId[] {
 
 /** EDEN の最初の訪問で出す候補（GAME_DESIGN.md 13.9） */
 const TUTORIAL_PICKS: Record<'arrival' | 'singularity', CalamityId[]> = {
-  arrival: ['solar', 'fission', 'thermal'],
+  arrival: ['solar', 'swarm', 'thermal'],
   singularity: ['meteor', 'pulsar', 'protostar'],
 };
 
@@ -205,6 +238,17 @@ export function freePick(save: SaveData, when: 'arrival' | 'singularity', rand: 
     while (list.length < 3 && pool.length > 0) list.push(...pool.splice(Math.floor(rand() * pool.length), 1));
   }
   return list.length > 0 ? list : null;
+}
+
+/**
+ * これから無料ピックできる機会（カラミティ一覧に点線の枠で出す）。
+ * 追加ピックの機会を足すときは、ここに1つずつ足す
+ */
+export function upcomingPicks(save: SaveData): string[] {
+  if (!COSMIC_ENABLED || save.cosmic.planet === 'earth') return [];
+  const out: string[] = [];
+  if (save.sing.count === 0) out.push(tr('シンギュラリティ達成時に獲得可能'));
+  return out;
 }
 
 /** ピックの候補から1つ選ぶ */

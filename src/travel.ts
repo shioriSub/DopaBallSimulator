@@ -111,6 +111,7 @@ export function travelTo(save: SaveData, to: PlanetId): void {
   // CALAMITY は惑星ごとに持ち直す。CHAOS は最大所持量の半分を持って着く（地球では使えない）
   c.calamities = [];
   c.active = {};
+  c.protostar = { hits: 0, log: 0 };
   c.chaos = to === 'earth' ? 0 : Math.floor(chaosMax(save) / 2);
   // 着いたらすぐに、無料ピックをする（地球では CALAMITY が使えない）
   c.pick = freePick(save, 'arrival');

@@ -12,6 +12,8 @@ import { canvas } from './themes/textures';
 import type { ThemePack, VisualSkin } from './themes/types';
 import { drawVaultBody, drawVaultLid, drawVaultLock, VAULT_H, VAULT_W, type VaultColors } from './vault';
 import { mixColor } from './zone';
+import { COSMIC_ENABLED } from './features';
+import { SpecialView } from './render-special';
 
 export interface FxSettings {
   shake: boolean;
@@ -161,6 +163,8 @@ export class FieldRenderer {
   private shardTex!: Texture[];
 
   private camY = 0;
+  /** 大型DLC: 特殊ボール */
+  private readonly special = COSMIC_ENABLED ? new SpecialView() : null;
   private shake = 0;
   private flash = 0;
   private hitGlow: number[] = [];
@@ -186,6 +190,7 @@ export class FieldRenderer {
     this.vaultLabel.anchor.set(0.5, 0);
     this.vaultBox.addChild(this.vaultGlow, this.vaultBody, this.vaultLid, this.vaultLock, this.vaultLabel);
     this.world.addChild(this.layerBox, this.vaultBox, this.fxBox, this.trailBox, this.ballBox);
+    if (this.special) this.world.addChild(this.special.g);
     this.screenBox.addChild(this.danger, this.flashG);
     // はみ出した演出（揺れなど）を切り取る
     const maskG = new Graphics().rect(0, 0, FIELD_W, FIELD_H).fill({ color: 0xffffff });
@@ -274,6 +279,7 @@ export class FieldRenderer {
     });
     this.camY = 0;
     this.trailHist = [];
+    this.special?.reset();
     // 保管庫は最後のファイアウォールの下に置き、錠をかけ直す
     const last = sim.layers[sim.layers.length - 1];
     this.vaultY = (last ? last.y : 0) + LAYER_THICK + VAULT_GAP;
@@ -307,6 +313,11 @@ export class FieldRenderer {
     this.drawVault(accent);
     this.drawTrails(sim);
     this.drawBalls(sim, accent);
+    if (this.special) {
+      // クリアの演出の間は、特殊ボールを隠す
+      this.special.g.visible = !this.clearFx;
+      this.special.draw(sim, dt);
+    }
     this.updateClear(dt);
     this.updateFx(dt);
 

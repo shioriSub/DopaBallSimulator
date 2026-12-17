@@ -8,6 +8,8 @@
  */
 import { createMaster, createSynthOut, HitDensity, type SynthOut } from './sfx-synth';
 import type { SampleName, SoundSkin, ThemePack } from './themes/types';
+import { COSMIC_ENABLED } from './features';
+import { playCalamity, playCalamityPick, playMeteor, playPulsar } from './sfx-cosmic';
 
 /** 標準の WAV（テーマが差し替えなかった音） */
 const SAMPLES: Record<SampleName, string> = {
@@ -40,6 +42,8 @@ export class Sfx {
   /** 層が壊れる頻度（終盤の連続破壊で余韻と残響を短くする） */
   private breakDensity = new HitDensity();
   private volume = 0.7;
+  /** 大型DLC: 最後に隕石の音を鳴らした時刻 */
+  private lastMeteor = 0;
   /** 今のテーマの合成音 */
   private sound: SoundSkin;
   /** 読み込んだ WAV（パスごと。テーマを切り替えて戻ったときに読み直さない） */
@@ -207,6 +211,28 @@ export class Sfx {
   /** バックドアが現れた（open=false）・押した（open=true） */
   backdoor(open: boolean): void {
     if (this.synth && this.volume > 0.001) this.sound.backdoor(this.synth, open);
+  }
+
+  /** 大型DLC: CALAMITY のピック画面が出た（pick=true）・発動した（pick=false） */
+  calamity(pick: boolean): void {
+    if (!COSMIC_ENABLED || !this.synth || this.volume <= 0.001) return;
+    if (pick) playCalamityPick(this.synth);
+    else playCalamity(this.synth);
+  }
+
+  /** 大型DLC: 隕石が当たった（pierce: 壊して貫いた）。続けて当たっても 0.12 秒に1回だけ鳴らす */
+  meteor(pierce: boolean): void {
+    if (!COSMIC_ENABLED || !this.synth || !this.ctx || this.volume <= 0.001) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastMeteor < 0.12) return;
+    this.lastMeteor = now;
+    playMeteor(this.synth, pierce);
+  }
+
+  /** 大型DLC: パルサーが撃った（laser: 弾が多くてレーザーにまとめた） */
+  pulsar(laser: boolean): void {
+    if (!COSMIC_ENABLED || !this.synth || this.volume <= 0.001) return;
+    playPulsar(this.synth, laser);
   }
 
   buy(): void {

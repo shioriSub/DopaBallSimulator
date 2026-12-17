@@ -8,7 +8,7 @@ import { PLANET_BY_ID, PLANETS, planetGravity, type PlanetId } from './cosmic';
 import { CIVILIZATION_DEPTH } from './config';
 import { canTravel, isDestroyed, planetLock, planetRecord, remnantFrom, remnantOwned } from './travel';
 import type { SaveData } from './save';
-import { CALAMITY_BY_ID, calamityDesc, calamityName, calamityUsable, canActivate, chaosRate, type CalamityId } from './calamity';
+import { CALAMITY_BY_ID, calamityDesc, calamityName, calamityUsable, canActivate, chaosRate, upcomingPicks, type CalamityId } from './calamity';
 import { calamityIcon, calamityTime } from './ui-calamity';
 import { chaosMax } from './travel';
 import { canBuyStarship, hasStarship, STAGE_NEED, STARSHIP, STARSHIP_BY_ID, stageOpen, type StarshipId } from './starship';
@@ -60,11 +60,23 @@ const MAP: Record<PlanetId, { x: number; y: number; color: string }> = {
   akashic: { x: 328, y: 30, color: '#ffffff' },
 };
 
-/** 惑星の損と得（まだ作っていない惑星は出さない） */
+/** 惑星のデバフとバフ（まだ作っていない惑星は出さない） */
 function gimmick(id: PlanetId): { loss: string; gain: string } | null {
   if (id === 'earth') return { loss: tr('カラミティが使えない'), gain: tr('なし') };
   if (id === 'eden') return { loss: tr('なし'), gain: tr('カオスのたまる速さ +50%') };
   return null;
+}
+
+/** 惑星のフレーバーテキスト（まだ作っていない惑星は出さない。スマホでは出さない） */
+function planetFlavor(id: PlanetId): string | null {
+  if (id === 'earth') return tr('人類が暮らしていた青い星。DOPA が生まれた場所であり、AI が最初に滅ぼした文明でもある。今はもう、誰の声も届かない。');
+  if (id === 'eden') return tr('緑と水に恵まれた、穏やかな星。住人たちは争いを知らず、宇宙の向こうに脅威があることも知らない。防壁はあっても、それを破ろうとする者が現れるとは、誰も考えていない。');
+  return null;
+}
+
+/** 小タブの概要（いちばん上に出す） */
+function intro(text: string): string {
+  return `<p class="apo-intro">${text}</p>`;
 }
 
 /** 文明を滅ぼしたときの永続バフ */
@@ -166,25 +178,32 @@ export class ApocalypsePanel {
         <rect x="82" y="264" width="20" height="14" rx="3"/>
         <path d="M128,262 L128,300 M120,300 L136,300"/>
       </g>`;
-    const nodes = STARSHIP.filter((d) => stageOpen(s, d.stage)).map((d) => {
-      const cls = ['ss-node', hasStarship(s, d.id) ? 'owned' : canBuyStarship(s, d.id) ? 'buyable' : '', this.part === d.id ? 'sel' : ''].join(' ');
+    // まだ開いていない段階の強化も、押すと説明を見られる（暗い点で出す）
+    const nodes = STARSHIP.map((d) => {
+      const cls = ['ss-node', !stageOpen(s, d.stage) ? 'locked' : hasStarship(s, d.id) ? 'owned' : canBuyStarship(s, d.id) ? 'buyable' : '', this.part === d.id ? 'sel' : ''].join(' ');
       return `<g class="${cls}" data-part="${d.id}"><circle class="sm-hit" cx="${d.x}" cy="${d.y}" r="16"/><circle class="ss-dot" cx="${d.x}" cy="${d.y}" r="6"/></g>`;
     }).join('');
     const svg = `<svg class="ship" viewBox="0 0 300 340" role="img" aria-label="${tr('スターシップ')}">${stages}${deco}${nodes}</svg>`;
-    return `<div class="starship">${svg}${this.partHtml()}</div>`;
+    return `${intro(tr('残骸を使って宇宙船を強化します。強化すると、惑星を移るときに機能や進み具合を持ち込めます。強化はどれも一度きりで、文明を滅ぼすほど新しい区画が開きます。'))}
+      <div class="starship">${svg}${this.partHtml()}</div>`;
   }
 
   /** 選んだ強化の説明と購入ボタン（船の下に出す） */
   private partHtml(): string {
     const id = this.part;
-    if (!id) return `<p class="placeholder">${tr('宇宙船の光っている点を押すと、強化の説明が出ます')}</p>`;
+    if (!id) return `<p class="placeholder">${tr('宇宙船の点を押すと、強化の説明が出ます')}</p>`;
     const d = STARSHIP_BY_ID[id];
     const owned = hasStarship(this.save, id);
     const can = canBuyStarship(this.save, id);
+    const need = STAGE_NEED[d.stage - 1];
+    const label = owned ? tr('取得済み')
+      : !stageOpen(this.save, d.stage) ? (need === 0 ? tr('アポカリプスで解放') : tr('文明を{0}つ滅ぼすと解放', need))
+      : !d.ready ? tr('準備中です')
+      : tr('残骸 {0} 個で取得する', d.cost);
     return `<div class="ss-detail">
         <div class="planet-head"><b>${d.name}</b><span class="ss-stage-tag">STAGE ${d.stage}</span></div>
         <p>${d.desc}</p>
-        <button class="start-btn travel-btn" data-act="buy-ship" ${owned || !can ? 'disabled' : ''}>${owned ? tr('取得済み') : tr('残骸 {0} 個で取得する', d.cost)}</button>
+        <button class="start-btn travel-btn" data-act="buy-ship" ${owned || !can ? 'disabled' : ''}>${label}</button>
       </div>`;
   }
 
@@ -197,15 +216,18 @@ export class ApocalypsePanel {
   /** カラミティ: 上に CHAOS の量、下に持っている CALAMITY と発動ボタン */
   private calamityBody(): string {
     const s = this.save;
-    if (!calamityUsable(s)) return `<p class="placeholder">${tr('地球では、カラミティが使えません')}</p>`;
+    const about = intro(tr('カオスを使って、時間制限つきの強力な災厄を発動します。カラミティは惑星に着いたときなどに選んで手に入れ、何度でも発動できます。同じものを続けて発動すると、効果時間が延びます。カオスはゲームを開いている間にたまります。'));
+    if (!calamityUsable(s)) return `${about}<p class="placeholder">${tr('地球では、カラミティが使えません')}</p>`;
     const c = s.cosmic;
     const max = chaosMax(s);
-    const head = `<div class="chaos-box">
+    const head = `${about}<div class="chaos-box">
         <div class="chaos-row"><span>${tr('カオス')}</span><b data-chaos></b></div>
         <div class="chaos-bar"><i data-chaos-bar></i></div>
         <small>${tr('1分に {0} たまる（最大 {1}）', Math.round(chaosRate(s) * 60 * 100) / 100, max)}</small>
       </div>`;
-    if (c.calamities.length === 0) return `${head}<p class="placeholder">${tr('まだカラミティを持っていません')}</p>`;
+    // これから手に入る機会は、点線の枠で出す
+    const slots = upcomingPicks(s).map((t) => `<div class="cal-slot">${t}</div>`).join('');
+    if (c.calamities.length === 0 && !slots) return `${head}<p class="placeholder">${tr('まだカラミティを持っていません')}</p>`;
     const glow = this.guiding();
     const cards = (c.calamities as CalamityId[]).filter((id) => CALAMITY_BY_ID[id]).map((id) => {
       const d = CALAMITY_BY_ID[id];
@@ -218,7 +240,7 @@ export class ApocalypsePanel {
           </div>
         </div>`;
     }).join('');
-    return `${head}<div class="cal-list">${cards}</div>`;
+    return `${head}<div class="cal-list">${cards}${slots}</div>`;
   }
 
   /** 数回/秒の更新（CHAOS の量・発動ボタン・残り時間）。描き直さずに、文字と状態だけ変える */
@@ -246,7 +268,8 @@ export class ApocalypsePanel {
     const here = s.cosmic.planet;
     const sel = this.selected ?? here;
     this.selected = sel;
-    return `<div class="star-map">${this.mapSvg(here, sel)}</div>${this.infoHtml(sel)}`;
+    return `${intro(tr('地球の外の惑星へ出発して、新しい文明から個人情報を盗み出します。惑星ごとに重力とギミックが違い、着くと深度1からやり直しです。重力が高いほど、ボール威力と獲得データ量が下がります。深度1000に届くとその惑星の文明を滅ぼし、次の惑星へ進めるようになります。惑星ごとに、最も深く到達した深度100ごとに残骸が1つ手に入ります。'))}
+      <div class="star-map">${this.mapSvg(here, sel)}</div>${this.infoHtml(sel)}`;
   }
 
   private mapSvg(here: PlanetId, sel: PlanetId): string {
@@ -294,7 +317,7 @@ export class ApocalypsePanel {
     const rows: [string, string][] = [
       [tr('重力'), def.gravity === null ? '?' : formatGravity(planetGravity(id))],
     ];
-    if (g) rows.push([tr('損'), g.loss], [tr('得'), g.gain]);
+    if (g) rows.push([tr('デバフ'), g.loss], [tr('バフ'), g.gain]);
     rows.push(
       [tr('最大到達深度'), rec > 0 ? `${rec}F` : '—'],
       [tr('手に入れた残骸'), String(remnantFrom(rec))],
@@ -304,8 +327,13 @@ export class ApocalypsePanel {
     const ready = def.ready;
     const can = canTravel(s, id);
     const btnText = here ? tr('今いる惑星です') : !ready ? tr('準備中です') : tr('{0}へ出発する', planetName(id));
+    // 左に惑星のステータス、右にフレーバーテキスト（スマホではフレーバーテキストを出さない）
+    const flavor = planetFlavor(id);
     return `<div class="planet-info">${head}
-        <div class="stats-list">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>
+        <div class="planet-cols">
+          <div class="stats-list">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('')}</div>
+          ${flavor ? `<p class="planet-flavor">${flavor}</p>` : ''}
+        </div>
         <button class="start-btn travel-btn" data-act="travel" ${can ? '' : 'disabled'}>${btnText}</button>
       </div>`;
   }

@@ -4,7 +4,7 @@
  */
 import { Application } from 'pixi.js';
 import './style.css';
-import { ACHIEVEMENTS, checkAchievements, ROWS, rowDone } from './achievements';
+import { ACHIEVEMENTS, BREAK_INFINITY, BREAK_INFINITY_DATA, checkAchievements, DLC_FIRST_ROW, ROWS, rowDone } from './achievements';
 import { addTerm, syncGlossary } from './glossary';
 import { Decimal, log10 } from './big';
 import { ADDON_BY_ID, INVENTORY_CAP, itemName, MAX_SLOTS, RARITIES, RARITY_COLOR, type AddonItem } from './addons';
@@ -202,7 +202,8 @@ function tickRush(dt: number): void {
 function stageStats() {
   let st = currentStats(save);
   if (COSMIC_ENABLED) st = applyCalamity(st, save, save.depth);
-  return rushActive() ? applyRush(st) : st;
+  if (!rushActive()) return st;
+  return applyRush(st, COSMIC_ENABLED && save.achievements.includes(BREAK_INFINITY) ? BREAK_INFINITY_DATA : 1);
 }
 let slowmo = 0;
 let acc = 0;
@@ -313,9 +314,13 @@ const ui = new Ui(save, {
   },
   activateCalamity(id) {
     if (!COSMIC_ENABLED || !activate(save, id)) return;
+    // 群発: 今のステージにも、初期ボール数の増えた分をすぐ足す（続けて発動したときは足さない）
+    const swarmNow = id === 'swarm' && !sim.stats.startOverflowAll;
+    const before = sim.stats.startBalls;
     sim.stats = stageStats();
+    if (swarmNow) sim.addBalls(sim.stats.startBalls - before);
     calView?.announce(id, !save.settings.flash);
-    sfx.buy();
+    sfx.calamity(false);
     ui.refreshAll();
     writeSave(save);
   },
@@ -452,6 +457,13 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     save.data = save.data.add(ev.data);
     save.stats.totalData = save.stats.totalData.add(ev.data);
   }
+  // 大型DLC の BREAK INFINITY: いちばん大きかったボールの威力（すべての倍率と指数をかけたあと）
+  if (COSMIC_ENABLED) {
+    if (ev.meteor) sfx.meteor(ev.meteor === 2);
+    if (ev.pulsar) sfx.pulsar(ev.pulsar === 2);
+    const lg = log10(sim.hitPower);
+    if (lg > save.stats.maxPowerLog) save.stats.maxPowerLog = lg;
+  }
   // HEAT DEATH: ENTROPY 中のボールの威力（すべての倍率と指数をかけたあと）
   if (save.sing.mission === 'entropy') {
     const lg = log10(sim.hitPower);
@@ -488,8 +500,8 @@ function handleStep(ev: ReturnType<StageSim['step']>): void {
     if (rushActive()) rushStages++;
     // TRICENTENNIAL: シンギュラリティミッションをしていないとき、深度が10進む（ボスの深度は飛ばさない）
     nextDepth = save.depth + 1;
-    // 大型DLC: EDEN では TRICENTENNIAL が効かない
-    if (hasAch(save, ACH.warpDrive) && !save.sing.mission && !(COSMIC_ENABLED && save.cosmic.planet === 'eden')) {
+    // どの惑星でも同じ（プレステージミッション中は効き、シンギュラリティミッション中は効かない）
+    if (hasAch(save, ACH.warpDrive) && !save.sing.mission) {
       const boss = Math.ceil((save.depth + 1) / 20) * 20;
       nextDepth = Math.min(save.depth + 10, boss);
     }
@@ -642,10 +654,11 @@ function openPick(): void {
   const ids = save.cosmic.pick as CalamityId[] | null;
   if (!ids || pickOpen()) return;
   writeSave(save);
+  sfx.calamity(true);
   showPick(ids, save.depth, (id) => {
     if (!choosePick(save, id)) return;
-    // 最初の CALAMITY: アポカリプスのタブと小タブ「カラミティ」を光らせて、発動へ誘導する
-    if (!save.cosmic.activated && !save.tabGlow.includes('apocalypse')) save.tabGlow.push('apocalypse');
+    // 最初の CALAMITY: アポカリプスのタブ（開いていなければ）と小タブ「カラミティ」を光らせて、発動へ誘導する
+    if (!save.cosmic.activated && !save.tabGlow.includes('apocalypse') && ui.currentTab !== 'apocalypse') save.tabGlow.push('apocalypse');
     ui.refreshAll();
     writeSave(save);
   });
@@ -796,6 +809,8 @@ function updateAchievements(): void {
   for (const r of ROWS) {
     const rowIds = ACHIEVEMENTS.filter((a) => a.row === r.row).map((a) => a.id);
     if (!got.some((a) => rowIds.includes(a.id)) || !rowDone(save, r.row)) continue;
+    // 大型DLC の行（17行目から）をそろえたときの報酬は、まだ決まっていない
+    if (r.row >= DLC_FIRST_ROW) continue;
     if (r.row === 0 && !save.addons.unlocked) unlockAddons();
     if (r.row === 1 && !save.missionsUnlocked) {
       save.missionsUnlocked = true;
